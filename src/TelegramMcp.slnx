@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="TelegramMcp.CLI/TelegramMcp.CLI.csproj" Id="ea0d418a-f2a8-4ee9-accc-dfe5e724e5da" />
+  <Project Path="TelegramMcp.TelegramClient/TelegramMcp.TelegramClient.csproj" />
+</Solution>
