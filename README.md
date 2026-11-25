@@ -10,8 +10,7 @@ that belong to a specific Telegram folder, and exposes them to MCP clients. The 
 
 ### 1. Get an application on the Telegram site
 
-Create a Telegram application and obtain the **api_id** and **api_hash** by following the official manual:
-<https://core.telegram.org/api/obtaining_api_id>. Keep these values secret.
+Create a Telegram application and obtain the **api_id** and **api_hash** by following the official [manual](https://core.telegram.org/api/obtaining_api_id). Keep these values secret.
 
 ### 2. Authenticate with the command-line utility
 
@@ -50,7 +49,7 @@ To switch to another account or to start over, delete `telegram.session` and rep
 ## Requirements
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download)
-- A Telegram account and an application created at <https://my.telegram.org>
+- A Telegram account and an application created at [my.telegram.org](https://my.telegram.org)
 
 ## License
 
