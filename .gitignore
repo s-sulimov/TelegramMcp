@@ -5,6 +5,7 @@
 
 # dotenv files
 .env
+src/TelegramMcp.CLI/appsettings.Development.json
 
 # User-specific files
 *.rsuser

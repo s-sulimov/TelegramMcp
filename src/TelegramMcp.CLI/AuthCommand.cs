@@ -1,13 +1,13 @@
-namespace Sulimov.TelegramMcp.CLI;
 
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Sulimov.TelegramMcp.TelegramClient;
 
+namespace Sulimov.TelegramMcp.CLI;
 /// <summary>
 /// Handles the <c>--auth</c> mode: validates the input and performs the Telegram authorization.
 /// </summary>
-internal sealed class AuthCommand(
+internal sealed partial class AuthCommand(
     IConfiguration configuration,
     IAuthorizationService authorizationService,
     ILogger<AuthCommand> logger)
@@ -55,7 +55,7 @@ internal sealed class AuthCommand(
         var apiHash = configuration[ApiHashKey];
         var phone = configuration[PhoneKey];
 
-        var errors = new List<string>();
+        List<string> errors = [];
         if (!int.TryParse(apiId, out var parsedApiId) || parsedApiId <= 0)
         {
             errors.Add("--api-id is required and must be a positive number.");
@@ -75,7 +75,7 @@ internal sealed class AuthCommand(
         {
             foreach (var error in errors)
             {
-                logger.LogError("{Error}", error);
+                LogAuthError(logger, error);
             }
 
             Console.Error.WriteLine();
@@ -86,11 +86,23 @@ internal sealed class AuthCommand(
         var result = await authorizationService.AuthorizeAsync(apiId!.Trim(), apiHash!.Trim(), phone!.Trim());
         if (result.StartsWith("Error:", StringComparison.Ordinal))
         {
-            logger.LogError("{Result}", result);
+            LogAuthError(logger, result);
             return 1;
         }
 
-        logger.LogInformation("{Result}", result);
+        LogAuthResult(logger, result);
         return 0;
     }
+
+    [LoggerMessage(
+        EventId = 10,
+        Level = LogLevel.Error,
+        Message = "{error}")]
+    private static partial void LogAuthError(ILogger logger, string error);
+
+    [LoggerMessage(
+        EventId = 11,
+        Level = LogLevel.Information,
+        Message = "{result}")]
+    private static partial void LogAuthResult(ILogger logger, string result);
 }

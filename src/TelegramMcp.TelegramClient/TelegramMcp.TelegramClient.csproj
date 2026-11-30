@@ -1,15 +1,16 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <RootNamespace>Sulimov.TelegramMcp.TelegramClient</RootNamespace>
     <AssemblyName>TelegramMcp.TelegramClient</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="WTelegramClient" Version="4.4.12" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="TelegramMcp.TelegramClient.Tests" />
   </ItemGroup>
 
 </Project>

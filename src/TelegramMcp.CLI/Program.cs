@@ -1,12 +1,15 @@
-namespace Sulimov.TelegramMcp.CLI;
 
+using System.Globalization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Serilog;
 using Sulimov.TelegramMcp.TelegramClient;
+using Sulimov.TelegramMcp.Tools;
 
-internal static class Program
+namespace Sulimov.TelegramMcp.CLI;
+internal static partial class Program
 {
     private const string WTelegramLogCategory = "WTelegram";
 
@@ -17,36 +20,163 @@ internal static class Program
         // "--auth" is a value-less flag, which the command line configuration provider cannot parse.
         var configArgs = args.Where(a => !string.Equals(a, AuthCommand.Flag, StringComparison.OrdinalIgnoreCase)).ToArray();
 
-        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { Args = configArgs });
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            Args = configArgs,
+            ContentRootPath = AppContext.BaseDirectory
+        });
         builder.Configuration.AddCommandLine(configArgs, AuthCommand.SwitchMappings);
 
-        // stdout is reserved for the MCP stdio transport, so all logs go to stderr.
         builder.Logging.ClearProviders();
-        builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
 
         if (authMode)
         {
-            builder.Services.AddTransient<IAuthorizationService, AuthorizationService>();
-            builder.Services.AddTransient<AuthCommand>();
-
-            // Keep only warnings and errors from the library's noisy connection/trace output.
-            builder.Logging.AddFilter(WTelegramLogCategory, LogLevel.Warning);
+            ConfigureAuthorization(builder);
+        }
+        else
+        {
+            ConfigureServer(builder);
         }
 
-        using var host = builder.Build();
+        using IHost host = builder.Build();
+
+        ConfigureWTelegramLogging(host.Services);
 
         if (authMode)
         {
-            // WTelegram.Helpers.Log is static and writes to the console by default; forward it to ILogger instead.
-            var wTelegramLogger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(WTelegramLogCategory);
-            WTelegram.Helpers.Log = (level, message) => wTelegramLogger.Log((LogLevel)level, "{Message}", message);
-
             return await host.Services.GetRequiredService<AuthCommand>().ExecuteAsync();
         }
 
-        Console.Error.WriteLine("MCP server mode is not implemented yet.");
-        Console.Error.WriteLine();
-        Console.Error.WriteLine(AuthCommand.Usage);
-        return 1;
+        await host.RunAsync();
+        return 0;
     }
+
+    private static void ConfigureAuthorization(HostApplicationBuilder builder)
+    {
+        builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
+        builder.Services.AddTransient<IAuthorizationService, AuthorizationService>();
+        builder.Services.AddTransient<AuthCommand>();
+        builder.Logging.AddFilter(WTelegramLogCategory, LogLevel.Warning);
+    }
+
+    private static void ConfigureServer(HostApplicationBuilder builder)
+    {
+        ConfigureFileLogging(builder);
+        TelegramClientOptions telegramOptions = CreateTelegramOptions(builder.Configuration);
+        telegramOptions.Warning = warning => Log.Logger.Warning("{Warning}", warning);
+
+        builder.Services.AddSingleton(telegramOptions);
+        builder.Services.AddSingleton(CreateToolsOptions(builder.Configuration, telegramOptions));
+        builder.Services.AddSingleton<IFolderMessageSearchService, FolderMessageSearchService>();
+        builder.Services.AddSingleton<TelegramTools>();
+        builder.Services.AddMcpServer()
+            .WithStdioServerTransport()
+            .WithTools<TelegramTools>();
+    }
+
+    private static void ConfigureFileLogging(HostApplicationBuilder builder)
+    {
+        var logPath = builder.Configuration["Logging:File:Path"];
+        if (string.IsNullOrWhiteSpace(logPath))
+        {
+            logPath = Path.Combine(AppContext.BaseDirectory, "logs", "telegramMcp-.log");
+        }
+
+        Serilog.Events.LogEventLevel minimumLevel = Enum.TryParse<Serilog.Events.LogEventLevel>(
+            builder.Configuration["Logging:File:Level"],
+            true,
+            out Serilog.Events.LogEventLevel parsed)
+            ? parsed
+            : Serilog.Events.LogEventLevel.Information;
+
+        var retainedFiles = int.TryParse(builder.Configuration["Logging:File:RetainedFiles"], out var retained) && retained > 0
+            ? retained
+            : 31;
+
+        Log.Logger = new LoggerConfiguration()
+            .MinimumLevel.Is(minimumLevel)
+            .WriteTo.File(
+                logPath,
+                formatProvider: CultureInfo.InvariantCulture,
+                rollingInterval: RollingInterval.Day,
+                retainedFileCountLimit: retainedFiles,
+                shared: true)
+            .CreateLogger();
+        builder.Logging.AddSerilog(Log.Logger, dispose: true);
+    }
+
+    private static TelegramClientOptions CreateTelegramOptions(ConfigurationManager configuration)
+    {
+        return new TelegramClientOptions
+        {
+            ApiId = int.TryParse(configuration[AuthCommand.ApiIdKey], out var apiId) ? apiId : 0,
+            ApiHash = configuration[AuthCommand.ApiHashKey] ?? "",
+            Phone = configuration[AuthCommand.PhoneKey] ?? "",
+            SessionPathName = Path.Combine(AppContext.BaseDirectory, AuthorizationService.SessionFileName),
+            MaxMatches = int.TryParse(configuration["Telegram:MaxMatches"], out var maxMatches) && maxMatches > 0
+                ? maxMatches
+                : 1000,
+            MaxParallelSearches = int.TryParse(configuration["Telegram:MaxParallelSearches"], out var parallel) && parallel > 0
+                ? parallel
+                : 4
+        };
+    }
+
+    private static ToolsOptions CreateToolsOptions(ConfigurationManager configuration, TelegramClientOptions telegramOptions)
+    {
+        var configuredPageSize = int.TryParse(configuration["Tools:DefaultPageSize"], out var pageSize) ? pageSize : 20;
+        return new ToolsOptions
+        {
+            DefaultPageSize = configuredPageSize is >= 1 and <= 100 ? configuredPageSize : 20,
+            MaxMatches = telegramOptions.MaxMatches
+        };
+    }
+
+    private static void ConfigureWTelegramLogging(IServiceProvider services)
+    {
+        Microsoft.Extensions.Logging.ILogger logger = services.GetRequiredService<ILoggerFactory>().CreateLogger(WTelegramLogCategory);
+        WTelegram.Helpers.Log = (level, message) =>
+        {
+            var logLevel = (LogLevel)level;
+            switch (logLevel)
+            {
+                case LogLevel.Trace:
+                    LogWTelegramTrace(logger, message);
+                    break;
+                case LogLevel.Debug:
+                    LogWTelegramDebug(logger, message);
+                    break;
+                case LogLevel.Information:
+                    LogWTelegramInformation(logger, message);
+                    break;
+                case LogLevel.Warning:
+                    LogWTelegramWarning(logger, message);
+                    break;
+                case LogLevel.Error:
+                    LogWTelegramError(logger, message);
+                    break;
+                case LogLevel.Critical:
+                    LogWTelegramCritical(logger, message);
+                    break;
+            }
+        };
+    }
+
+    [LoggerMessage(EventId = 20, Level = LogLevel.Trace, Message = "{message}")]
+    private static partial void LogWTelegramTrace(Microsoft.Extensions.Logging.ILogger logger, string message);
+
+    [LoggerMessage(EventId = 21, Level = LogLevel.Debug, Message = "{message}")]
+    private static partial void LogWTelegramDebug(Microsoft.Extensions.Logging.ILogger logger, string message);
+
+    [LoggerMessage(EventId = 22, Level = LogLevel.Information, Message = "{message}")]
+    private static partial void LogWTelegramInformation(Microsoft.Extensions.Logging.ILogger logger, string message);
+
+    [LoggerMessage(EventId = 23, Level = LogLevel.Warning, Message = "{message}")]
+    private static partial void LogWTelegramWarning(Microsoft.Extensions.Logging.ILogger logger, string message);
+
+    [LoggerMessage(EventId = 24, Level = LogLevel.Error, Message = "{message}")]
+    private static partial void LogWTelegramError(Microsoft.Extensions.Logging.ILogger logger, string message);
+
+    [LoggerMessage(EventId = 25, Level = LogLevel.Critical, Message = "{message}")]
+    private static partial void LogWTelegramCritical(Microsoft.Extensions.Logging.ILogger logger, string message);
 }

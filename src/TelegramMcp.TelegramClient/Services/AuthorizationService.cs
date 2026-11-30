@@ -1,33 +1,41 @@
-namespace Sulimov.TelegramMcp.TelegramClient;
 
 using WTelegram;
 
+namespace Sulimov.TelegramMcp.TelegramClient;
 /// <inheritdoc/>
 public sealed class AuthorizationService : IAuthorizationService
 {
+    /// <summary>Default Telegram session file name.</summary>
+    public const string SessionFileName = "telegram.session";
+
     /// <inheritdoc/>
     public async Task<string> AuthorizeAsync(string apiId, string apiHash, string phoneNumber)
     {
-        var sessionPath = Path.Combine(AppContext.BaseDirectory, "telegram.session");
+        var sessionPath = Path.Combine(AppContext.BaseDirectory, SessionFileName);
 
-        // Returning null for verification_code and password makes the library prompt for them in the console.
-        using var client = new Client(what => what switch
+        var normalizedApiHash = TelegramClientOptions.NormalizeApiHash(apiHash);
+        if (normalizedApiHash is null)
         {
-            "api_id" => apiId,
-            "api_hash" => apiHash,
-            "phone_number" => phoneNumber,
-            "session_pathname" => sessionPath,
-            _ => null,
-        });
+            return "Error: Telegram ApiHash must contain exactly 32 hexadecimal characters.";
+        }
 
         try
         {
-            var user = await client.LoginUserIfNeeded();
+            // Returning null for verification_code and password makes the library prompt for them in the console.
+            using Client client = new(what => what switch
+            {
+                "api_id" => apiId,
+                "api_hash" => normalizedApiHash,
+                "phone_number" => phoneNumber,
+                "session_pathname" => sessionPath,
+                _ => null,
+            });
+            TL.User user = await client.LoginUserIfNeeded();
             return $"Authorized as {user}.";
         }
-        catch (Exception ex)
+        catch (Exception exception)
         {
-            return $"Error: {ex.Message}";
+            return $"Error: {exception.Message}";
         }
     }
 }

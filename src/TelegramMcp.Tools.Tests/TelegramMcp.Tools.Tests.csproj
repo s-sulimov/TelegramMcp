@@ -1,0 +1,11 @@
+﻿<Project Sdk="MSTest.Sdk/4.2.3">
+
+  <ItemGroup>
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TelegramMcp.Tools\TelegramMcp.Tools.csproj" />
+  </ItemGroup>
+
+</Project>

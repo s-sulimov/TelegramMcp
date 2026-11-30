@@ -4,7 +4,7 @@ An [MCP](https://modelcontextprotocol.io) server for Telegram. It reads messages
 that belong to a specific Telegram folder, and exposes them to MCP clients. The Telegram access is built on top of
 [WTelegramClient](https://github.com/wiz0u/WTelegramClient), which works as a regular user account (MTProto), not as a bot.
 
-> **Status:** the authorization command-line utility is implemented. The MCP server mode itself is not implemented yet.
+The stdio MCP server and authorization command-line utility are available.
 
 ## Authorization workflow
 
@@ -30,6 +30,14 @@ TelegramMcp --auth --api-id <api_id> --api-hash <api_hash> --phone +12025550156
 The values can also be provided via the environment variables `Telegram__ApiId`, `Telegram__ApiHash`
 and `Telegram__Phone`.
 
+For local development, copy `src\TelegramMcp.CLI\appsettings.json` to
+`src\TelegramMcp.CLI\appsettings.Development.json` and fill in the values.
+The `dotnet run` launch profile selects the Development environment automatically. The local
+file is ignored by Git, copied to the Debug build output only, and not included when publishing. The tracked
+`appsettings.json` contains empty defaults; never put credentials there. Environment variables
+and command-line arguments override the JSON configuration. Running the executable directly
+does not use the launch profile; it uses the Production environment unless configured otherwise.
+
 Then:
 
 1. Telegram sends a verification code to your account (another Telegram client, or SMS). Enter it when prompted.
@@ -50,6 +58,51 @@ To switch to another account or to start over, delete `telegram.session` and rep
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download)
 - A Telegram account and an application created at [my.telegram.org](https://my.telegram.org)
+
+## MCP server
+
+Start the stdio MCP server with:
+
+```powershell
+dotnet run --project src\TelegramMcp.CLI
+```
+
+Or run the published `TelegramMcp.exe` executable. Configure the Telegram application
+through `Telegram__ApiId`, `Telegram__ApiHash`, and `Telegram__Phone` as needed.
+The server reads the same `telegram.session` file used by `--auth`.
+
+Logs are written only to files under `logs\` next to the executable. The server never
+prints protocol messages or logs to stderr/stdout.
+
+Example MCP client configuration:
+
+```json
+{
+  "servers": {
+    "telegram": {
+      "type": "stdio",
+      "command": "TelegramMcp.exe",
+      "args": [],
+      "env": {
+        "Telegram__ApiId": "<api_id>",
+        "Telegram__ApiHash": "<api_hash>",
+        "Telegram__Phone": "+12025550156"
+      }
+    }
+  }
+}
+```
+
+For VS Code, save this as `.vscode/mcp.json` in the workspace. The `env` values are
+passed to the MCP process and can be kept in local configuration instead of command-line
+arguments. Do not commit real credentials or `telegram.session` to source control.
+
+> **One-process session limit:** use only one running MCP process per `telegram.session`.
+> Starting two processes with the same session file can cause `AUTH_KEY_DUPLICATED`.
+> If the session file is in use, stop other MCP or authorization processes before retrying.
+> Ensure `Telegram:ApiHash` is the 32-character hexadecimal hash from Telegram; an invalid
+> value cannot be used to open the session. Surrounding whitespace is removed automatically;
+> other invalid values must be replaced with the hash issued by Telegram.
 
 ## License
 
