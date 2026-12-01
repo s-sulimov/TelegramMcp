@@ -1,7 +1,7 @@
+namespace Sulimov.TelegramMcp.TelegramClient.Tests;
+
 using System.Collections.Concurrent;
 using TL;
-
-namespace Sulimov.TelegramMcp.TelegramClient.Tests;
 
 [TestClass]
 public sealed class FolderPeerSelectionTests

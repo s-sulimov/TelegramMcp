@@ -1,6 +1,6 @@
-using TL;
-
 namespace Sulimov.TelegramMcp.TelegramClient.Tests;
+
+using TL;
 
 [TestClass]
 public sealed class MessageLinkExtractorTests

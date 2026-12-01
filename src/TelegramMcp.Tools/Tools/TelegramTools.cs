@@ -1,3 +1,4 @@
+namespace Sulimov.TelegramMcp.Tools;
 
 using System.ComponentModel;
 using System.Globalization;
@@ -9,7 +10,6 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Sulimov.TelegramMcp.TelegramClient;
 
-namespace Sulimov.TelegramMcp.Tools;
 /// <summary>MCP tools exposed by TelegramMcp.</summary>
 [McpServerToolType]
 public sealed partial class TelegramTools(
@@ -130,7 +130,7 @@ public sealed partial class TelegramTools(
     }
 
     [LoggerMessage(
-        EventId = 1,
+        EventName = "TelegramSearchFailed",
         Level = LogLevel.Warning,
         Message = "Telegram search failed.")]
     private static partial void LogTelegramSearchFailed(ILogger logger, Exception exception);

@@ -1,6 +1,6 @@
-using WTelegram;
-
 namespace Sulimov.TelegramMcp.TelegramClient.Tests;
+
+using WTelegram;
 
 [TestClass]
 public sealed class TelegramSessionTests

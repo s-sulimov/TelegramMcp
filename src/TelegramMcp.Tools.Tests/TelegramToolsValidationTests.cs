@@ -1,8 +1,9 @@
+namespace Sulimov.TelegramMcp.Tools.Tests;
+
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Sulimov.TelegramMcp.TelegramClient;
-
-namespace Sulimov.TelegramMcp.Tools.Tests;
 
 [TestClass]
 public sealed class TelegramToolsValidationTests
@@ -145,6 +146,19 @@ public sealed class TelegramToolsValidationTests
     }
 
     [TestMethod]
+    public async Task SearchFailureLogsEventName()
+    {
+        CapturingLogger logger = new();
+        TelegramTools tools = new(new FailingSearchService(), new ToolsOptions(), logger);
+
+        ModelContextProtocol.Protocol.CallToolResult result = await tools.SearchFolderMessagesAsync(
+            folder: "folder", keywords: ["word"], from: "2020-01-01");
+
+        Assert.IsTrue(result.IsError);
+        Assert.AreEqual("TelegramSearchFailed", logger.EventName);
+    }
+
+    [TestMethod]
     public async Task SuccessfulResultReturnsPageAndCursor()
     {
         FolderSearchPage page = new("id", 2, 0,
@@ -174,6 +188,27 @@ public sealed class TelegramToolsValidationTests
 
         Assert.IsTrue(response.IsError);
         Assert.AreEqual("CursorExpired", document.RootElement.GetProperty("code").GetString());
+    }
+
+    private sealed class CapturingLogger : ILogger<TelegramTools>
+    {
+        public string? EventName { get; private set; }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            this.EventName = eventId.Name;
+    }
+
+    private sealed class FailingSearchService : IFolderMessageSearchService
+    {
+        public Task<FolderSearchResult> SearchAsync(FolderSearchRequest request, CancellationToken cancellationToken) =>
+            Task.FromException<FolderSearchResult>(new IOException("Search failed."));
+
+        public Task<FolderSearchResult> GetPageAsync(string searchId, int offset, int pageSize, CancellationToken cancellationToken) =>
+            Task.FromException<FolderSearchResult>(new IOException("Search failed."));
     }
 
     private sealed class SearchServiceStub(FolderSearchResult result) : IFolderMessageSearchService

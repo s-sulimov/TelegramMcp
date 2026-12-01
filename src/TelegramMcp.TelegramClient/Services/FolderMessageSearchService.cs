@@ -1,13 +1,14 @@
+namespace Sulimov.TelegramMcp.TelegramClient;
+
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Sockets;
 using TL;
 using WTelegram;
 
-namespace Sulimov.TelegramMcp.TelegramClient;
-
 /// <summary>Default Telegram folder message search implementation.</summary>
-public sealed class FolderMessageSearchService : IFolderMessageSearchService, IDisposable {
+public sealed class FolderMessageSearchService : IFolderMessageSearchService, IDisposable
+{
     private readonly TelegramClientOptions options;
     private readonly SemaphoreSlim searchSemaphore;
     private readonly ConcurrentDictionary<string, CachedSearch> searches = new();
@@ -15,8 +16,10 @@ public sealed class FolderMessageSearchService : IFolderMessageSearchService, ID
     private readonly Lock cacheLock = new();
     private bool disposed;
 
-    private Client? Client {
-        get {
+    private Client? Client
+    {
+        get
+        {
             lock (this.clientLock)
             {
                 if (field is not null || this.disposed)
@@ -80,12 +83,13 @@ public sealed class FolderMessageSearchService : IFolderMessageSearchService, ID
         Messages_DialogFilters requestResult = await telegram.Messages_GetDialogFilters();
 
         DialogFilterBase[] tgFolders = [.. requestResult.filters.Where(f => f?.Title?.text?.Trim().Equals(request.FolderTitle.Trim(), StringComparison.OrdinalIgnoreCase) == true)];
-        
-        if (tgFolders.Length == 0) {
+        if (tgFolders.Length == 0)
+        {
             return FolderSearchResult.FolderNotFound([.. requestResult.filters.Select(f => f?.Title?.text ?? "").Distinct(StringComparer.Ordinal)]);
         }
 
-        if (tgFolders.Length > 1) {
+        if (tgFolders.Length > 1)
+        {
             this.options.Warning?.Invoke($"Multiple Telegram folders have the name '{request.FolderTitle}'. Using the first one.");
         }
 
@@ -400,7 +404,8 @@ public sealed class FolderMessageSearchService : IFolderMessageSearchService, ID
                 offsetId,
                 warnings,
                 cancellationToken);
-            if (response is null) {
+            if (response is null)
+            {
                 return;
             }
 
@@ -426,7 +431,8 @@ public sealed class FolderMessageSearchService : IFolderMessageSearchService, ID
             }
 
             offsetId = GetNextOffset(response, offsetId);
-            if (offsetId == 0) {
+            if (offsetId == 0)
+            {
                 return;
             }
         }
@@ -577,8 +583,6 @@ public sealed class FolderMessageSearchService : IFolderMessageSearchService, ID
         return (excludePeers is not null && excludePeers.Any(p => p.ID == dialog.Peer.ID))
             || (HasFlag(filter, "exclude_archived") && dialog.folder_id == 1);
     }
-
-    private static string GetFilterTitle(DialogFilterBase filter) => filter.Title?.text ?? "";
 
     private static string? GetWebPageUrl(MessageMedia? media)
     {

@@ -71,7 +71,7 @@ Or run the published `TelegramMcp.exe` executable. Configure the Telegram applic
 through `Telegram__ApiId`, `Telegram__ApiHash`, and `Telegram__Phone` as needed.
 The server reads the same `telegram.session` file used by `--auth`.
 
-Logs are written only to files under `logs\` next to the executable. The server never
+Logs are written only to files under `logs\` next to the executable and include event names when available. The server never
 prints protocol messages or logs to stderr/stdout.
 
 Example MCP client configuration:

@@ -1,9 +1,9 @@
+namespace Sulimov.TelegramMcp.CLI;
 
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Sulimov.TelegramMcp.TelegramClient;
 
-namespace Sulimov.TelegramMcp.CLI;
 /// <summary>
 /// Handles the <c>--auth</c> mode: validates the input and performs the Telegram authorization.
 /// </summary>
@@ -17,6 +17,10 @@ internal sealed partial class AuthCommand(
     public const string ApiIdKey = "Telegram:ApiId";
     public const string ApiHashKey = "Telegram:ApiHash";
     public const string PhoneKey = "Telegram:Phone";
+
+    private const int SuccessExitCode = 0;
+    private const int AuthorizationFailureExitCode = 1;
+    private const int InvalidArgumentsExitCode = 2;
 
     /// <summary>
     /// Command line switches mapped to configuration keys. Environment variables
@@ -55,6 +59,24 @@ internal sealed partial class AuthCommand(
         var apiHash = configuration[ApiHashKey];
         var phone = configuration[PhoneKey];
 
+        if (!ValidateArguments(apiId, apiHash, phone))
+        {
+            return InvalidArgumentsExitCode;
+        }
+
+        var result = await authorizationService.AuthorizeAsync(apiId!.Trim(), apiHash!.Trim(), phone!.Trim());
+        if (result.StartsWith("Error:", StringComparison.Ordinal))
+        {
+            LogAuthError(logger, result);
+            return AuthorizationFailureExitCode;
+        }
+
+        LogAuthResult(logger, result);
+        return SuccessExitCode;
+    }
+
+    private bool ValidateArguments(string? apiId, string? apiHash, string? phone)
+    {
         List<string> errors = [];
         if (!int.TryParse(apiId, out var parsedApiId) || parsedApiId <= 0)
         {
@@ -80,28 +102,20 @@ internal sealed partial class AuthCommand(
 
             Console.Error.WriteLine();
             Console.Error.WriteLine(Usage);
-            return 2;
+            return false;
         }
 
-        var result = await authorizationService.AuthorizeAsync(apiId!.Trim(), apiHash!.Trim(), phone!.Trim());
-        if (result.StartsWith("Error:", StringComparison.Ordinal))
-        {
-            LogAuthError(logger, result);
-            return 1;
-        }
-
-        LogAuthResult(logger, result);
-        return 0;
+        return true;
     }
 
     [LoggerMessage(
-        EventId = 10,
+        EventName = "AuthError",
         Level = LogLevel.Error,
         Message = "{error}")]
     private static partial void LogAuthError(ILogger logger, string error);
 
     [LoggerMessage(
-        EventId = 11,
+        EventName = "AuthResult",
         Level = LogLevel.Information,
         Message = "{result}")]
     private static partial void LogAuthResult(ILogger logger, string result);

@@ -1,7 +1,7 @@
+namespace Sulimov.TelegramMcp.Tools;
 
 using System.Text.Json.Serialization;
 
-namespace Sulimov.TelegramMcp.Tools;
 internal sealed record SearchResultDto(
     [property: JsonPropertyName("totalFound")] int TotalFound,
     [property: JsonPropertyName("page")] PageDto Page,

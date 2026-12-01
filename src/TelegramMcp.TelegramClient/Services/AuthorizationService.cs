@@ -1,7 +1,7 @@
+namespace Sulimov.TelegramMcp.TelegramClient;
 
 using WTelegram;
 
-namespace Sulimov.TelegramMcp.TelegramClient;
 /// <inheritdoc/>
 public sealed class AuthorizationService : IAuthorizationService
 {

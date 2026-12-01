@@ -1,3 +1,4 @@
+namespace Sulimov.TelegramMcp.CLI;
 
 using System.Globalization;
 using Microsoft.Extensions.Configuration;
@@ -5,10 +6,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Serilog;
+using Serilog.Core;
+using Serilog.Events;
 using Sulimov.TelegramMcp.TelegramClient;
 using Sulimov.TelegramMcp.Tools;
 
-namespace Sulimov.TelegramMcp.CLI;
 internal static partial class Program
 {
     private const string WTelegramLogCategory = "WTelegram";
@@ -95,8 +97,10 @@ internal static partial class Program
 
         Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Is(minimumLevel)
+            .Enrich.With<EventNameEnricher>()
             .WriteTo.File(
                 logPath,
+                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {EventName:l} {Message:lj}{NewLine}{Exception}",
                 formatProvider: CultureInfo.InvariantCulture,
                 rollingInterval: RollingInterval.Day,
                 retainedFileCountLimit: retainedFiles,
@@ -162,21 +166,34 @@ internal static partial class Program
         };
     }
 
-    [LoggerMessage(EventId = 20, Level = LogLevel.Trace, Message = "{message}")]
+    private sealed class EventNameEnricher : ILogEventEnricher
+    {
+        public void Enrich(LogEvent logEvent, ILogEventPropertyFactory propertyFactory)
+        {
+            if (logEvent.Properties.TryGetValue("EventId", out LogEventPropertyValue? eventId) &&
+                eventId is StructureValue structure &&
+                structure.Properties.FirstOrDefault(property => property.Name == "Name")?.Value is ScalarValue { Value: string name })
+            {
+                logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("EventName", name));
+            }
+        }
+    }
+
+    [LoggerMessage(EventName = "WTelegramTrace", Level = LogLevel.Trace, Message = "{message}")]
     private static partial void LogWTelegramTrace(Microsoft.Extensions.Logging.ILogger logger, string message);
 
-    [LoggerMessage(EventId = 21, Level = LogLevel.Debug, Message = "{message}")]
+    [LoggerMessage(EventName = "WTelegramDebug", Level = LogLevel.Debug, Message = "{message}")]
     private static partial void LogWTelegramDebug(Microsoft.Extensions.Logging.ILogger logger, string message);
 
-    [LoggerMessage(EventId = 22, Level = LogLevel.Information, Message = "{message}")]
+    [LoggerMessage(EventName = "WTelegramInformation", Level = LogLevel.Information, Message = "{message}")]
     private static partial void LogWTelegramInformation(Microsoft.Extensions.Logging.ILogger logger, string message);
 
-    [LoggerMessage(EventId = 23, Level = LogLevel.Warning, Message = "{message}")]
+    [LoggerMessage(EventName = "WTelegramWarning", Level = LogLevel.Warning, Message = "{message}")]
     private static partial void LogWTelegramWarning(Microsoft.Extensions.Logging.ILogger logger, string message);
 
-    [LoggerMessage(EventId = 24, Level = LogLevel.Error, Message = "{message}")]
+    [LoggerMessage(EventName = "WTelegramError", Level = LogLevel.Error, Message = "{message}")]
     private static partial void LogWTelegramError(Microsoft.Extensions.Logging.ILogger logger, string message);
 
-    [LoggerMessage(EventId = 25, Level = LogLevel.Critical, Message = "{message}")]
+    [LoggerMessage(EventName = "WTelegramCritical", Level = LogLevel.Critical, Message = "{message}")]
     private static partial void LogWTelegramCritical(Microsoft.Extensions.Logging.ILogger logger, string message);
 }

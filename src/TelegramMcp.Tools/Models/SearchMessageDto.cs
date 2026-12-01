@@ -1,7 +1,7 @@
+namespace Sulimov.TelegramMcp.Tools;
 
 using System.Text.Json.Serialization;
 
-namespace Sulimov.TelegramMcp.Tools;
 internal sealed record SearchMessageDto(
     [property: JsonPropertyName("link")] string Link,
     [property: JsonPropertyName("chat")] string Chat,

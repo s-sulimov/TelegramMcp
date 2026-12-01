@@ -1,6 +1,6 @@
-using TL;
-
 namespace Sulimov.TelegramMcp.TelegramClient;
+
+using TL;
 
 /// <summary>Extracts absolute URLs contained in a Telegram message.</summary>
 internal static class MessageLinkExtractor
