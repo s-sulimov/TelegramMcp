@@ -15,27 +15,44 @@ public sealed class FolderSearchResult
         this.AvailableFolders = availableFolders ?? [];
     }
 
-    /// <summary>The outcome of the request.</summary>
+    /// <summary>Gets the outcome of the request.</summary>
     public FolderSearchStatus Status { get; }
-    /// <summary>The page, when the request succeeded.</summary>
+
+    /// <summary>Gets the page, when the request succeeded.</summary>
     public FolderSearchPage? Page { get; }
-    /// <summary>A safe description of an invalid configuration.</summary>
+
+    /// <summary>Gets a safe description of an invalid configuration.</summary>
     public string? Details { get; }
-    /// <summary>Available folder names when the requested folder was not found.</summary>
+
+    /// <summary>Gets available folder names when the requested folder was not found.</summary>
     public IReadOnlyList<string> AvailableFolders { get; }
 
     /// <summary>Creates a successful result.</summary>
+    /// <param name="page">The resulting page.</param>
+    /// <returns>A successful result.</returns>
     public static FolderSearchResult Success(FolderSearchPage page) => new(FolderSearchStatus.Success, page);
+
     /// <summary>Creates an unauthorized result.</summary>
+    /// <returns>An unauthorized result.</returns>
     public static FolderSearchResult NotAuthorized() => new(FolderSearchStatus.NotAuthorized);
+
     /// <summary>Creates a folder-not-found result.</summary>
+    /// <param name="availableFolders">The available folder names.</param>
+    /// <returns>A folder-not-found result.</returns>
     public static FolderSearchResult FolderNotFound(IReadOnlyList<string> availableFolders) =>
         new(FolderSearchStatus.FolderNotFound, availableFolders: availableFolders);
+
     /// <summary>Creates an expired-cursor result.</summary>
+    /// <returns>An expired-cursor result.</returns>
     public static FolderSearchResult CursorExpired() => new(FolderSearchStatus.CursorExpired);
+
     /// <summary>Creates an invalid-configuration result with a safe description.</summary>
+    /// <param name="details">A safe description of the configuration error.</param>
+    /// <returns>An invalid-configuration result.</returns>
     public static FolderSearchResult InvalidConfiguration(string details) =>
         new(FolderSearchStatus.InvalidConfiguration, details: details);
+
     /// <summary>Creates a Telegram failure result.</summary>
+    /// <returns>A Telegram failure result.</returns>
     public static FolderSearchResult TelegramError() => new(FolderSearchStatus.TelegramError);
 }

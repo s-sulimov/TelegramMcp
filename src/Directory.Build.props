@@ -17,6 +17,13 @@
     <!--Need to use IDE0005 code style analyzer. See https://github.com/dotnet/roslyn/issues/41640 -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
 
-    <NoWarn Condition="$([System.String]::Copy('$(MSBuildProjectName)').EndsWith('.Tests'))">$(NoWarn);CS1591</NoWarn>
+    <NoWarn Condition="$([System.String]::Copy('$(MSBuildProjectName)').EndsWith('.Tests'))">$(NoWarn);CS1591;SA1600</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="StyleCop.Analyzers" Version="1.3.180">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
 </Project>

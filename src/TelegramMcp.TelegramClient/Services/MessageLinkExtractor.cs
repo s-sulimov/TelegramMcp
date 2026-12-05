@@ -6,6 +6,10 @@ using TL;
 internal static class MessageLinkExtractor
 {
     /// <summary>Extracts and de-duplicates absolute URLs.</summary>
+    /// <param name="text">Message text containing the entities.</param>
+    /// <param name="entities">Telegram message entities.</param>
+    /// <param name="webPageUrl">Optional URL from the message preview.</param>
+    /// <returns>Distinct absolute URLs found in the message.</returns>
     public static IReadOnlyList<string> Extract(string? text, MessageEntity[]? entities, string? webPageUrl = null)
     {
         List<string> links = [];
@@ -33,7 +37,7 @@ internal static class MessageLinkExtractor
         {
             MessageEntityUrl url => SliceUtf16(text, url.offset, url.length),
             MessageEntityTextUrl textUrl => textUrl.url,
-            _ => null
+            _ => null,
         };
     }
 
@@ -68,7 +72,7 @@ internal static class MessageLinkExtractor
     {
         if (offset < 0 || length <= 0 || offset >= text.Length)
         {
-            return "";
+            return string.Empty;
         }
 
         var end = Math.Min(text.Length, offset + length);

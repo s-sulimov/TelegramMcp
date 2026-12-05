@@ -7,5 +7,5 @@ public enum MatchMode
     Any,
 
     /// <summary>Match all keywords.</summary>
-    All
+    All,
 }

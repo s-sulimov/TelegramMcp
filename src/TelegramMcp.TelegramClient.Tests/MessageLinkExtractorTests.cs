@@ -14,8 +14,8 @@ public sealed class MessageLinkExtractorTests
             new MessageEntityUrl
             {
                 offset = 3,
-                length = "example.com".Length
-            }
+                length = "example.com".Length,
+            },
         ];
 
         IReadOnlyList<string> links = MessageLinkExtractor.Extract(text, entities);
@@ -32,8 +32,8 @@ public sealed class MessageLinkExtractorTests
             {
                 offset = 0,
                 length = 4,
-                url = "https://example.com/path"
-            }
+                url = "https://example.com/path",
+            },
         ];
 
         IReadOnlyList<string> links = MessageLinkExtractor.Extract("link", entities);
@@ -47,7 +47,7 @@ public sealed class MessageLinkExtractorTests
         var text = "https://example.com";
         MessageEntity[] entities =
         [
-            new MessageEntityUrl { offset = 0, length = text.Length }
+            new MessageEntityUrl { offset = 0, length = text.Length },
         ];
 
         IReadOnlyList<string> links = MessageLinkExtractor.Extract(text, entities, "https://example.com");

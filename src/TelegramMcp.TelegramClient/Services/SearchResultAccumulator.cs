@@ -9,11 +9,14 @@ internal sealed class SearchResultAccumulator
     private readonly Dictionary<(long PeerId, int MessageId), Entry> entries = [];
     private bool truncated;
 
+    /// <summary>Initializes a new instance of the <see cref="SearchResultAccumulator"/> class.</summary>
+    /// <param name="maxMatches">Maximum number of retained matches.</param>
     public SearchResultAccumulator(int maxMatches)
     {
         this.maxMatches = Math.Max(1, maxMatches);
     }
 
+    /// <summary>Gets a value indicating whether the result limit was reached.</summary>
     public bool Truncated
     {
         get
@@ -25,6 +28,10 @@ internal sealed class SearchResultAccumulator
         }
     }
 
+    /// <summary>Adds a unique message if it belongs among the newest matches.</summary>
+    /// <param name="peerId">Identifier of the message's peer.</param>
+    /// <param name="messageId">Identifier of the message.</param>
+    /// <param name="message">The matching message.</param>
     public void TryAdd(long peerId, int messageId, FoundMessage message)
     {
         lock (this.sync)
@@ -52,6 +59,8 @@ internal sealed class SearchResultAccumulator
         }
     }
 
+    /// <summary>Returns the retained messages in search order.</summary>
+    /// <returns>The ordered messages.</returns>
     public FoundMessage[] GetOrdered()
     {
         lock (this.sync)
@@ -78,39 +87,39 @@ internal sealed class SearchResultAccumulator
     {
         public static EntryComparer Instance { get; } = new();
 
-        public int Compare(Entry? left, Entry? right)
+        public int Compare(Entry? x, Entry? y)
         {
-            if (ReferenceEquals(left, right))
+            if (ReferenceEquals(x, y))
             {
                 return 0;
             }
 
-            if (left is null)
+            if (x is null)
             {
                 return -1;
             }
 
-            if (right is null)
+            if (y is null)
             {
                 return 1;
             }
 
-            var dateComparison = right.Message.Date.CompareTo(left.Message.Date);
+            var dateComparison = y.Message.Date.CompareTo(x.Message.Date);
             if (dateComparison != 0)
             {
                 return dateComparison;
             }
 
-            var linkComparison = StringComparer.Ordinal.Compare(left.Message.Link, right.Message.Link);
+            var linkComparison = StringComparer.Ordinal.Compare(x.Message.Link, y.Message.Link);
             if (linkComparison != 0)
             {
                 return linkComparison;
             }
 
-            var peerComparison = left.Key.PeerId.CompareTo(right.Key.PeerId);
+            var peerComparison = x.Key.PeerId.CompareTo(y.Key.PeerId);
             return peerComparison != 0
                 ? peerComparison
-                : left.Key.MessageId.CompareTo(right.Key.MessageId);
+                : x.Key.MessageId.CompareTo(y.Key.MessageId);
         }
     }
 }

@@ -1,4 +1,3 @@
-
 namespace Sulimov.TelegramMcp.TelegramClient.Tests;
 
 [TestClass]

@@ -71,6 +71,12 @@ Or run the published `TelegramMcp.exe` executable. Configure the Telegram applic
 through `Telegram__ApiId`, `Telegram__ApiHash`, and `Telegram__Phone` as needed.
 The server reads the same `telegram.session` file used by `--auth`.
 
+To fetch the next page, call `search_folder_messages` with the previous response's
+`nextCursor`. All other arguments are ignored: the original `pageSize` and `maxTextLength`
+apply to every page. When `maxTextLength` is set, text is truncated at the nearest
+whitespace at or before the limit, excluding the whitespace. If there is no whitespace
+before the limit, text is truncated at the limit without splitting a UTF-16 surrogate pair.
+
 Logs are written only to files under `logs\` next to the executable and include event names when available. The server never
 prints protocol messages or logs to stderr/stdout.
 

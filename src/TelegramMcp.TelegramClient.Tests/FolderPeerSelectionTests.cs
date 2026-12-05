@@ -11,13 +11,13 @@ public sealed class FolderPeerSelectionTests
     {
         DialogFilter filter = new()
         {
-            flags = DialogFilter.Flags.contacts
+            flags = DialogFilter.Flags.contacts,
         };
         User user = new()
         {
             id = 42,
             access_hash = 123,
-            flags = User.Flags.contact
+            flags = User.Flags.contact,
         };
         Dictionary<(Type PeerType, long Id), InputPeer> peers = [];
 
@@ -35,7 +35,7 @@ public sealed class FolderPeerSelectionTests
         [
             new InputPeerUser(1, 10),
             new InputPeerChat(2),
-            new InputPeerChannel(3, 30)
+            new InputPeerChannel(3, 30),
         ];
 
         IReadOnlyList<InputPeer> supported = FolderMessageSearchService.GetLinkSupportedPeers(peers, warnings);
@@ -51,7 +51,7 @@ public sealed class FolderPeerSelectionTests
         {
             id = 42,
             access_hash = 123,
-            flags = Channel.Flags.broadcast
+            flags = Channel.Flags.broadcast,
         };
         Messages_Dialogs dialogs = new() { chats = new() { [42] = channel } };
         Dialog dialog = new() { peer = new PeerChannel { channel_id = 42 } };
@@ -75,7 +75,7 @@ public sealed class FolderPeerSelectionTests
         [
             new Messages_Messages { chats = chats },
             new Messages_MessagesSlice { chats = chats },
-            new Messages_ChannelMessages { chats = chats }
+            new Messages_ChannelMessages { chats = chats },
         ];
         Message message = new() { id = 7, date = DateTime.UnixEpoch, message = "word" };
         FolderSearchRequest request = new("folder", ["word"], MatchMode.Any, DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow, 10, 10);

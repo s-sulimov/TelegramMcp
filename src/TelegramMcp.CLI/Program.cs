@@ -11,6 +11,7 @@ using Serilog.Events;
 using Sulimov.TelegramMcp.TelegramClient;
 using Sulimov.TelegramMcp.Tools;
 
+/// <summary>Entry point for the Telegram MCP server and authorization command.</summary>
 internal static partial class Program
 {
     private const string WTelegramLogCategory = "WTelegram";
@@ -25,7 +26,7 @@ internal static partial class Program
         HostApplicationBuilder builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
         {
             Args = configArgs,
-            ContentRootPath = AppContext.BaseDirectory
+            ContentRootPath = AppContext.BaseDirectory,
         });
         builder.Configuration.AddCommandLine(configArgs, AuthCommand.SwitchMappings);
 
@@ -84,12 +85,9 @@ internal static partial class Program
             logPath = Path.Combine(AppContext.BaseDirectory, "logs", "telegramMcp-.log");
         }
 
-        Serilog.Events.LogEventLevel minimumLevel = Enum.TryParse<Serilog.Events.LogEventLevel>(
-            builder.Configuration["Logging:File:Level"],
-            true,
-            out Serilog.Events.LogEventLevel parsed)
+        LogEventLevel minimumLevel = Enum.TryParse(builder.Configuration["Logging:File:Level"], true, out LogEventLevel parsed)
             ? parsed
-            : Serilog.Events.LogEventLevel.Information;
+            : LogEventLevel.Information;
 
         var retainedFiles = int.TryParse(builder.Configuration["Logging:File:RetainedFiles"], out var retained) && retained > 0
             ? retained
@@ -114,15 +112,15 @@ internal static partial class Program
         return new TelegramClientOptions
         {
             ApiId = int.TryParse(configuration[AuthCommand.ApiIdKey], out var apiId) ? apiId : 0,
-            ApiHash = configuration[AuthCommand.ApiHashKey] ?? "",
-            Phone = configuration[AuthCommand.PhoneKey] ?? "",
+            ApiHash = configuration[AuthCommand.ApiHashKey] ?? string.Empty,
+            Phone = configuration[AuthCommand.PhoneKey] ?? string.Empty,
             SessionPathName = Path.Combine(AppContext.BaseDirectory, AuthorizationService.SessionFileName),
             MaxMatches = int.TryParse(configuration["Telegram:MaxMatches"], out var maxMatches) && maxMatches > 0
                 ? maxMatches
                 : 1000,
             MaxParallelSearches = int.TryParse(configuration["Telegram:MaxParallelSearches"], out var parallel) && parallel > 0
                 ? parallel
-                : 4
+                : 4,
         };
     }
 
@@ -132,7 +130,7 @@ internal static partial class Program
         return new ToolsOptions
         {
             DefaultPageSize = configuredPageSize is >= 1 and <= 100 ? configuredPageSize : 20,
-            MaxMatches = telegramOptions.MaxMatches
+            MaxMatches = telegramOptions.MaxMatches,
         };
     }
 
@@ -166,19 +164,6 @@ internal static partial class Program
         };
     }
 
-    private sealed class EventNameEnricher : ILogEventEnricher
-    {
-        public void Enrich(LogEvent logEvent, ILogEventPropertyFactory propertyFactory)
-        {
-            if (logEvent.Properties.TryGetValue("EventId", out LogEventPropertyValue? eventId) &&
-                eventId is StructureValue structure &&
-                structure.Properties.FirstOrDefault(property => property.Name == "Name")?.Value is ScalarValue { Value: string name })
-            {
-                logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("EventName", name));
-            }
-        }
-    }
-
     [LoggerMessage(EventName = "WTelegramTrace", Level = LogLevel.Trace, Message = "{message}")]
     private static partial void LogWTelegramTrace(Microsoft.Extensions.Logging.ILogger logger, string message);
 
@@ -196,4 +181,17 @@ internal static partial class Program
 
     [LoggerMessage(EventName = "WTelegramCritical", Level = LogLevel.Critical, Message = "{message}")]
     private static partial void LogWTelegramCritical(Microsoft.Extensions.Logging.ILogger logger, string message);
+
+    private sealed class EventNameEnricher : ILogEventEnricher
+    {
+        public void Enrich(LogEvent logEvent, ILogEventPropertyFactory propertyFactory)
+        {
+            if (logEvent.Properties.TryGetValue("EventId", out LogEventPropertyValue? eventId) &&
+                eventId is StructureValue structure &&
+                structure.Properties.FirstOrDefault(property => property.Name == "Name")?.Value is ScalarValue { Value: string name })
+            {
+                logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("EventName", name));
+            }
+        }
+    }
 }

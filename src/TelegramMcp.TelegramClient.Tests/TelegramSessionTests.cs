@@ -11,7 +11,7 @@ public sealed class TelegramSessionTests
         using FolderMessageSearchService service = new(new TelegramClientOptions
         {
             ApiId = 123,
-            ApiHash = "00000000000000000000000000000000"
+            ApiHash = "00000000000000000000000000000000",
         });
         using MemoryStream session = new();
         using Client client = new(service.ConfigureClient, session);
@@ -26,9 +26,9 @@ public sealed class TelegramSessionTests
     {
         using FolderMessageSearchService service = new(new TelegramClientOptions());
 
-        Assert.AreEqual("", service.ConfigureClient("verification_code"));
-        Assert.AreEqual("", service.ConfigureClient("email_verification_code"));
-        Assert.AreEqual("", service.ConfigureClient("password"));
+        Assert.AreEqual(string.Empty, service.ConfigureClient("verification_code"));
+        Assert.AreEqual(string.Empty, service.ConfigureClient("email_verification_code"));
+        Assert.AreEqual(string.Empty, service.ConfigureClient("password"));
     }
 
     [TestMethod]
@@ -55,7 +55,7 @@ public sealed class TelegramSessionTests
             {
                 ApiId = 123,
                 ApiHash = "00000000000000000000000000000000",
-                SessionPathName = path
+                SessionPathName = path,
             });
 
             service.Dispose();
@@ -74,7 +74,7 @@ public sealed class TelegramSessionTests
         {
             ApiId = 123,
             ApiHash = "00000000000000000000000000000000",
-            SessionPathName = path
+            SessionPathName = path,
         };
         try
         {
@@ -83,7 +83,7 @@ public sealed class TelegramSessionTests
                 "api_id" => "123",
                 "api_hash" => options.ApiHash,
                 "session_pathname" => path,
-                _ => null
+                _ => null,
             }))
             {
                 Assert.AreEqual(0L, client.UserId);
@@ -117,7 +117,7 @@ public sealed class TelegramSessionTests
                 "api_id" => "123",
                 "api_hash" => apiHash,
                 "session_pathname" => path,
-                _ => null
+                _ => null,
             }))
             {
                 Assert.AreEqual(0L, client.UserId);
@@ -127,7 +127,7 @@ public sealed class TelegramSessionTests
             {
                 ApiId = 123,
                 ApiHash = $" \t{apiHash}\r\n",
-                SessionPathName = path
+                SessionPathName = path,
             });
             FolderSearchRequest request = new("folder", ["word"], MatchMode.Any, DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow, 10, 10);
 
@@ -159,7 +159,7 @@ public sealed class TelegramSessionTests
             {
                 ApiId = 123,
                 ApiHash = apiHash,
-                SessionPathName = path
+                SessionPathName = path,
             });
             FolderSearchRequest request = new("folder", ["word"], MatchMode.Any, DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow, 10, 10);
 
@@ -191,7 +191,7 @@ public sealed class TelegramSessionTests
             {
                 ApiId = apiId,
                 ApiHash = "00000000000000000000000000000000",
-                SessionPathName = path
+                SessionPathName = path,
             });
             FolderSearchRequest request = new("folder", ["word"], MatchMode.Any, DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow, 10, 10);
 
@@ -233,7 +233,7 @@ public sealed class TelegramSessionTests
             {
                 ApiId = 123,
                 ApiHash = "00000000000000000000000000000000",
-                SessionPathName = path
+                SessionPathName = path,
             });
             FolderSearchRequest request = new("folder", ["word"], MatchMode.Any, DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow, 10, 10);
 
@@ -250,8 +250,43 @@ public sealed class TelegramSessionTests
     {
         using FolderMessageSearchService service = new(new TelegramClientOptions());
 
-        FolderSearchResult result = await service.GetPageAsync("missing", 0, 10, CancellationToken.None);
+        FolderSearchResult result = await service.GetPageAsync("missing", 0, CancellationToken.None);
 
         Assert.AreEqual(FolderSearchStatus.CursorExpired, result.Status);
+    }
+
+    [TestMethod]
+    public async Task CachedPagesUseOriginalPageSizeAndTextLimit()
+    {
+        using FolderMessageSearchService service = new(new TelegramClientOptions());
+        FoundMessage[] messages =
+        [
+            new("https://t.me/channel/1", "channel", DateTimeOffset.UnixEpoch, "first", []),
+            new("https://t.me/channel/2", "channel", DateTimeOffset.UnixEpoch, "second", []),
+            new("https://t.me/channel/3", "channel", DateTimeOffset.UnixEpoch, "third", []),
+            new("https://t.me/channel/4", "channel", DateTimeOffset.UnixEpoch, "fourth", []),
+            new("https://t.me/channel/5", "channel", DateTimeOffset.UnixEpoch, "fifth", []),
+        ];
+        FolderMessageSearchService.CachedSearch cached = new("id", messages, [], false, true, 2, 3);
+        service.Store("id", cached);
+
+        FolderSearchResult first = await service.GetPageAsync("id", 0, CancellationToken.None);
+        FolderSearchResult second = await service.GetPageAsync("id", 2, CancellationToken.None);
+        FolderSearchResult last = await service.GetPageAsync("id", 4, CancellationToken.None);
+
+        Assert.IsNotNull(first.Page);
+        Assert.IsNotNull(second.Page);
+        Assert.IsNotNull(last.Page);
+        Assert.HasCount(2, first.Page.Messages);
+        Assert.AreEqual("first", first.Page.Messages[0].Text);
+        Assert.AreEqual("second", first.Page.Messages[1].Text);
+        Assert.HasCount(2, second.Page.Messages);
+        Assert.AreEqual("third", second.Page.Messages[0].Text);
+        Assert.AreEqual("fourth", second.Page.Messages[1].Text);
+        Assert.AreEqual("fifth", last.Page.Messages.Single().Text);
+        Assert.AreEqual(2, second.Page.Offset);
+        Assert.AreEqual(3, first.Page.MaxTextLength);
+        Assert.AreEqual(3, second.Page.MaxTextLength);
+        Assert.AreEqual(3, last.Page.MaxTextLength);
     }
 }

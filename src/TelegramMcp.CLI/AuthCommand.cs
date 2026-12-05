@@ -7,32 +7,27 @@ using Sulimov.TelegramMcp.TelegramClient;
 /// <summary>
 /// Handles the <c>--auth</c> mode: validates the input and performs the Telegram authorization.
 /// </summary>
+/// <param name="configuration">Configuration containing the Telegram credentials.</param>
+/// <param name="authorizationService">Telegram authorization service.</param>
+/// <param name="logger">Logger for authorization results.</param>
 internal sealed partial class AuthCommand(
     IConfiguration configuration,
     IAuthorizationService authorizationService,
     ILogger<AuthCommand> logger)
 {
+    /// <summary>Command-line flag selecting authorization mode.</summary>
     public const string Flag = "--auth";
 
+    /// <summary>Configuration key for the Telegram application identifier.</summary>
     public const string ApiIdKey = "Telegram:ApiId";
+
+    /// <summary>Configuration key for the Telegram application hash.</summary>
     public const string ApiHashKey = "Telegram:ApiHash";
+
+    /// <summary>Configuration key for the account phone number.</summary>
     public const string PhoneKey = "Telegram:Phone";
 
-    private const int SuccessExitCode = 0;
-    private const int AuthorizationFailureExitCode = 1;
-    private const int InvalidArgumentsExitCode = 2;
-
-    /// <summary>
-    /// Command line switches mapped to configuration keys. Environment variables
-    /// 'Telegram__ApiId', 'Telegram__ApiHash' and 'Telegram__Phone' are supported as well.
-    /// </summary>
-    public static readonly IDictionary<string, string> SwitchMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-    {
-        ["--api-id"] = ApiIdKey,
-        ["--api-hash"] = ApiHashKey,
-        ["--phone"] = PhoneKey,
-    };
-
+    /// <summary>Authorization command usage information.</summary>
     public const string Usage = """
         Usage:
           TelegramMcp.CLI --auth --api-id <id> --api-hash <hash> --phone <+1234567890>
@@ -50,6 +45,21 @@ internal sealed partial class AuthCommand(
         """;
 
     /// <summary>
+    /// Command line switches mapped to configuration keys. Environment variables
+    /// 'Telegram__ApiId', 'Telegram__ApiHash' and 'Telegram__Phone' are supported as well.
+    /// </summary>
+    public static readonly IDictionary<string, string> SwitchMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["--api-id"] = ApiIdKey,
+        ["--api-hash"] = ApiHashKey,
+        ["--phone"] = PhoneKey,
+    };
+
+    private const int SuccessExitCode = 0;
+    private const int AuthorizationFailureExitCode = 1;
+    private const int InvalidArgumentsExitCode = 2;
+
+    /// <summary>
     /// Runs the authorization.
     /// </summary>
     /// <returns>The process exit code.</returns>
@@ -59,7 +69,7 @@ internal sealed partial class AuthCommand(
         var apiHash = configuration[ApiHashKey];
         var phone = configuration[PhoneKey];
 
-        if (!ValidateArguments(apiId, apiHash, phone))
+        if (!this.ValidateArguments(apiId, apiHash, phone))
         {
             return InvalidArgumentsExitCode;
         }
@@ -74,6 +84,18 @@ internal sealed partial class AuthCommand(
         LogAuthResult(logger, result);
         return SuccessExitCode;
     }
+
+    [LoggerMessage(
+        EventName = "AuthError",
+        Level = LogLevel.Error,
+        Message = "{error}")]
+    private static partial void LogAuthError(ILogger logger, string error);
+
+    [LoggerMessage(
+        EventName = "AuthResult",
+        Level = LogLevel.Information,
+        Message = "{result}")]
+    private static partial void LogAuthResult(ILogger logger, string result);
 
     private bool ValidateArguments(string? apiId, string? apiHash, string? phone)
     {
@@ -107,16 +129,4 @@ internal sealed partial class AuthCommand(
 
         return true;
     }
-
-    [LoggerMessage(
-        EventName = "AuthError",
-        Level = LogLevel.Error,
-        Message = "{error}")]
-    private static partial void LogAuthError(ILogger logger, string error);
-
-    [LoggerMessage(
-        EventName = "AuthResult",
-        Level = LogLevel.Information,
-        Message = "{result}")]
-    private static partial void LogAuthResult(ILogger logger, string result);
 }

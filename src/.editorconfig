@@ -249,3 +249,6 @@ dotnet_diagnostic.IDE0052.severity = warning
 
 # Formatting rule
 dotnet_diagnostic.IDE0055.severity = warning
+
+# The file header is missing or not located at the top of the file.
+dotnet_diagnostic.SA1633.severity = none

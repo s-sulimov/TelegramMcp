@@ -202,7 +202,7 @@ Telegram не разворачивает папку на стороне серв
 - `truncated = true` означает, что достигнут жёсткий лимит `MaxMatches` (по умолчанию 1000) и более старые совпадения не загружены; агенту стоит сузить период.
 - `complete = true`, только если поиск по всем чатам, входящим в область поиска, завершён и результаты не ограничены `MaxMatches`. Иначе `complete = false`: например, если чат пропущен из-за ошибки Telegram/сети или достигнут `MaxMatches`. Поэтому `truncated = true` всегда означает `complete = false`; `complete = false` не обязательно означает `truncated = true`. Чаты, исключённые заданными правилами поиска (например, чаты без поддерживаемой ссылки на сообщение), сами по себе не делают результат неполным.
 - `complete` и относящиеся к поиску `warnings` сохраняются вместе с набором результатов и возвращаются на каждой странице.
-- На последней странице `nextCursor` равен `null`. Курсор — `base64url(searchId + offset)`; результат `CursorExpired` из `TelegramClient` → ошибка `CursorExpired` с просьбой повторить поиск.
+- На последней странице `nextCursor` отсутствует. Курсор — `searchId:offset`; результат `CursorExpired` из `TelegramClient` → ошибка `CursorExpired` с просьбой повторить поиск.
 
 #### Ошибки (ошибки tool'а, `isError = true`, короткий понятный текст, без стек-трейсов)
 
@@ -245,7 +245,7 @@ public sealed record FoundMessage(
 
 Ожидаемые ошибки поиска и пагинации возвращаются в `FolderSearchResult`: статус, страница при успехе и данные ошибки (например, `AvailableFolders`). Внутренние компоненты (за интерфейсами там, где есть ввод-вывод Telegram, чтобы можно было мокать): провайдер папок, провайдер диалогов, резолвер «папка → чаты», поисковик сообщений, хранилище наборов результатов, `MessageLinkBuilder` (чистый), `MessageLinkExtractor` (чистый).
 
-`Tools`: класс `TelegramTools` с `[McpServerToolType]` и единственным методом `[McpServerTool(Name = "search_folder_messages")]`; валидация аргументов, кодирование/декодирование `cursor` (`base64url(searchId + offset)`), усечение текста по `maxTextLength`, маппинг результатов и ошибок внешних библиотек в ответ MCP; `ToolsOptions` (`MaxMatches`, размер страницы по умолчанию). Состояния и обращений к Telegram в `Tools` нет.
+`Tools`: класс `TelegramTools` с `[McpServerToolType]` и единственным методом `[McpServerTool(Name = "search_folder_messages")]`; валидация аргументов, формирование и разбор `cursor` (`searchId:offset`), усечение текста по `maxTextLength`, маппинг результатов и ошибок внешних библиотек в ответ MCP; `ToolsOptions` (`MaxMatches`, размер страницы по умолчанию). Состояния и обращений к Telegram в `Tools` нет.
 
 ## 9. План тестирования
 
