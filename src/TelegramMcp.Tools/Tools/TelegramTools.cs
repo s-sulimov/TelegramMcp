@@ -2,8 +2,6 @@ namespace Sulimov.TelegramMcp.Tools;
 
 using System.ComponentModel;
 using System.Globalization;
-using System.Net.Sockets;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -63,48 +61,20 @@ public sealed partial class TelegramTools(
                 folder, keywords, matchMode, from, to, size, maxTextLength, options.MaxMatches, out FolderSearchRequest? request);
             if (validationErrors.Count > 0)
             {
-                return Error("InvalidArguments", string.Join("; ", validationErrors));
+                return new CallToolResult().WithError("InvalidArguments", string.Join("; ", validationErrors));
             }
 
             FolderSearchResult result = await searchService.SearchAsync(request!, cancellationToken);
-            return this.ToToolResult(result);
+            return result.ToToolResult(logger);
         }
-        catch (IOException exception) when (
-            OperatingSystem.IsWindows() &&
-            (exception.HResult & 0xFFFF) is 32 or 33)
+        catch (Exception exception)
         {
             LogTelegramSearchFailed(logger, exception);
-            return Error("TelegramError", "TelegramError: the Telegram session file is in use. Stop other MCP or authorization processes and retry.");
-        }
-        catch (Exception exception) when (
-            exception is IOException or SocketException or HttpRequestException or TimeoutException)
-        {
-            LogTelegramSearchFailed(logger, exception);
-            return Error("TelegramError", "TelegramError: Telegram or network request failed.");
+            return new CallToolResult().WithError("TelegramError", "TelegramError: search failed.");
         }
     }
 
-    /// <summary>Creates an MCP tool error response.</summary>
-    /// <param name="code">Error code.</param>
-    /// <param name="message">Error description.</param>
-    /// <returns>The error response.</returns>
-    internal static CallToolResult Error(string code, string message)
-    {
-        ErrorDto errorDto = new(code, message);
-        var json = JsonSerializer.Serialize(errorDto, TelegramJsonOptions.Default);
-        return new CallToolResult
-        {
-            Content = [new TextContentBlock { Text = json }],
-            StructuredContent = JsonSerializer.SerializeToElement(errorDto, TelegramJsonOptions.Default),
-            IsError = true,
-        };
-    }
-
-    /// <summary>Parses a UTC date in the required format.</summary>
-    /// <param name="value">Date string to parse.</param>
-    /// <param name="date">Parsed date when successful.</param>
-    /// <returns>Whether parsing succeeded.</returns>
-    internal static bool TryParseIso(string value, out DateTimeOffset date) =>
+    private static bool TryParseIso(string value, out DateTimeOffset date) =>
         DateTimeOffset.TryParseExact(
             value,
             UtcDateFormat,
@@ -208,53 +178,6 @@ public sealed partial class TelegramTools(
         return true;
     }
 
-    private static CallToolResult Success(FolderSearchPage page)
-    {
-        var nextOffset = page.Offset + page.Messages.Count;
-        var nextCursor = nextOffset < page.TotalFound
-            ? $"{page.SearchId}:{nextOffset}"
-            : null;
-
-        SearchMessageDto[] messages =
-        [
-            .. page.Messages.Select(message =>
-            {
-                var text = message.Text;
-                var truncated = page.MaxTextLength.HasValue && text.Length > page.MaxTextLength.Value;
-                if (truncated)
-                {
-                    text = TruncateText(text.AsSpan(), page.MaxTextLength!.Value).ToString();
-                }
-
-                return new SearchMessageDto(
-                    message.Link,
-                    message.ChatTitle,
-                    message.Date.ToUniversalTime().ToString(
-                        "yyyy-MM-dd'T'HH:mm:ss'Z'",
-                        CultureInfo.InvariantCulture),
-                    text,
-                    truncated,
-                    message.Links);
-            }),
-        ];
-
-        SearchResultDto resultDto = new(
-            page.TotalFound,
-            new PageDto(page.Offset, page.Messages.Count, nextCursor),
-            messages,
-            page.Warnings,
-            page.Truncated,
-            page.Complete);
-
-        var json = JsonSerializer.Serialize(resultDto, TelegramJsonOptions.Default);
-        return new CallToolResult
-        {
-            Content = [new TextContentBlock { Text = json }],
-            StructuredContent = JsonSerializer.SerializeToElement(resultDto, TelegramJsonOptions.Default),
-            IsError = false,
-        };
-    }
-
     private static string[]? ValidateKeywords(string[]? keywords)
     {
         if (keywords is null || keywords.Length is < 1 or > 10)
@@ -266,43 +189,11 @@ public sealed partial class TelegramTools(
         return cleaned.Length == keywords.Length ? cleaned : null;
     }
 
-    private static ReadOnlySpan<char> TruncateText(ReadOnlySpan<char> text, int length)
-    {
-        if (text.Length <= length)
-        {
-            return text;
-        }
-
-        var index = length;
-        while (index >= 0 && !char.IsWhiteSpace(text[index]))
-        {
-            index--;
-        }
-
-        if (index >= 0)
-        {
-            return text[..index].TrimEnd();
-        }
-
-        if (length > 0 && char.IsHighSurrogate(text[length - 1]) && char.IsLowSurrogate(text[length]))
-        {
-            length--;
-        }
-
-        return text[..length];
-    }
-
     [LoggerMessage(
         EventName = "TelegramSearchFailed",
         Level = LogLevel.Warning,
         Message = "Telegram search failed.")]
     private static partial void LogTelegramSearchFailed(ILogger logger, Exception exception);
-
-    [LoggerMessage(
-        EventName = "InvalidFolderSearchResult",
-        Level = LogLevel.Error,
-        Message = "Folder search returned an invalid result: status {Status}, page present {HasPage}.")]
-    private static partial void LogInvalidFolderSearchResult(ILogger logger, FolderSearchStatus status, bool hasPage);
 
     private async Task<CallToolResult> GetCursorPageAsync(
         string cursor,
@@ -310,32 +201,10 @@ public sealed partial class TelegramTools(
     {
         if (!TryDecodeCursor(cursor, out var searchId, out var offset))
         {
-            return Error("CursorExpired", "CursorExpired: the cursor is unknown or invalid. Repeat the search.");
+            return new CallToolResult().WithError("CursorExpired", "CursorExpired: the cursor is unknown or invalid. Repeat the search.");
         }
 
         FolderSearchResult result = await searchService.GetPageAsync(searchId, offset, cancellationToken);
-        return this.ToToolResult(result);
-    }
-
-    private CallToolResult ToToolResult(FolderSearchResult result)
-    {
-        return result.Status switch
-        {
-            FolderSearchStatus.Success when result.Page is not null => Success(result.Page),
-            FolderSearchStatus.NotAuthorized => Error("NotAuthorized", "NotAuthorized: first run TelegramMcp --auth ..."),
-            FolderSearchStatus.FolderNotFound => Error(
-                "FolderNotFound",
-                $"FolderNotFound: folder was not found. Available folders: {(result.AvailableFolders.Count == 0 ? "none" : string.Join(", ", result.AvailableFolders))}"),
-            FolderSearchStatus.CursorExpired => Error("CursorExpired", "CursorExpired: repeat the search because the cursor has expired."),
-            FolderSearchStatus.InvalidConfiguration => Error("TelegramError", $"TelegramError: {result.Details}"),
-            FolderSearchStatus.TelegramError => Error("TelegramError", "TelegramError: Telegram or network request failed."),
-            _ => this.InvalidSearchResult(result),
-        };
-    }
-
-    private CallToolResult InvalidSearchResult(FolderSearchResult result)
-    {
-        LogInvalidFolderSearchResult(logger, result.Status, result.Page is not null);
-        return Error("InternalError", "InternalError: unable to process the search result.");
+        return result.ToToolResult(logger);
     }
 }

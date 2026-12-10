@@ -180,7 +180,7 @@ Telegram не разворачивает папку на стороне серв
 ```json
 {
   "totalFound": 57,
-  "page": { "offset": 0, "returned": 20, "nextCursor": "opaque-or-null" },
+  "page": { "offset": 0, "returned": 20, "nextCursor": "search-id:20" },
   "messages": [
     {
       "link": "https://t.me/channel_name/12345",
