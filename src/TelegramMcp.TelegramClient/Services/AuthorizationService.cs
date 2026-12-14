@@ -5,15 +5,12 @@ using WTelegram;
 /// <inheritdoc/>
 public sealed class AuthorizationService : IAuthorizationService
 {
-    /// <summary>Default Telegram session file name.</summary>
-    public const string SessionFileName = "telegram.session";
-
     /// <inheritdoc/>
     public async Task<string> AuthorizeAsync(string apiId, string apiHash, string phoneNumber)
     {
-        var sessionPath = Path.Combine(AppContext.BaseDirectory, SessionFileName);
+        var sessionPath = Path.Combine(AppContext.BaseDirectory, TelegramConstants.SessionFileName);
 
-        var normalizedApiHash = TelegramClientOptions.NormalizeApiHash(apiHash);
+        var normalizedApiHash = TelegramApiHashHelper.Normalize(apiHash);
         if (normalizedApiHash is null)
         {
             return "Error: Telegram ApiHash must contain exactly 32 hexadecimal characters.";
@@ -24,10 +21,10 @@ public sealed class AuthorizationService : IAuthorizationService
             // Returning null for verification_code and password makes the library prompt for them in the console.
             using Client client = new(what => what switch
             {
-                "api_id" => apiId,
-                "api_hash" => normalizedApiHash,
-                "phone_number" => phoneNumber,
-                "session_pathname" => sessionPath,
+                TelegramConstants.ApiIdKey => apiId,
+                TelegramConstants.ApiHashKey => normalizedApiHash,
+                TelegramConstants.PhoneNumberKey => phoneNumber,
+                TelegramConstants.SessionPathNameKey => sessionPath,
                 _ => null,
             });
             TL.User user = await client.LoginUserIfNeeded();

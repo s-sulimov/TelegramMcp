@@ -65,13 +65,7 @@ internal static partial class Program
     private static void ConfigureServer(HostApplicationBuilder builder)
     {
         ConfigureFileLogging(builder);
-        TelegramClientOptions telegramOptions = CreateTelegramOptions(builder.Configuration);
-        telegramOptions.Warning = warning => Log.Logger.Warning("{Warning}", warning);
-
-        builder.Services.AddSingleton(telegramOptions);
-        builder.Services.AddSingleton(CreateToolsOptions(builder.Configuration, telegramOptions));
-        builder.Services.AddSingleton<IFolderMessageSearchService, FolderMessageSearchService>();
-        builder.Services.AddSingleton<TelegramTools>();
+        builder.Services.AddTelegramMcpTools(CreateTelegramMcpToolsOptions(builder.Configuration));
         builder.Services.AddMcpServer()
             .WithStdioServerTransport()
             .WithTools<TelegramTools>();
@@ -107,30 +101,20 @@ internal static partial class Program
         builder.Logging.AddSerilog(Log.Logger, dispose: true);
     }
 
-    private static TelegramClientOptions CreateTelegramOptions(ConfigurationManager configuration)
+    private static TelegramMcpToolsOptions CreateTelegramMcpToolsOptions(ConfigurationManager configuration)
     {
-        return new TelegramClientOptions
+        var configuredPageSize = int.TryParse(configuration["Tools:DefaultPageSize"], out var pageSize) ? pageSize : 20;
+        var configuredMaxMatches = int.TryParse(configuration["Tools:MaxMatches"], out var maxMatches) ? maxMatches : 1000;
+
+        return new TelegramMcpToolsOptions
         {
-            ApiId = int.TryParse(configuration[AuthCommand.ApiIdKey], out var apiId) ? apiId : 0,
+            ApiId = configuration[AuthCommand.ApiIdKey]?.Trim() ?? string.Empty,
             ApiHash = configuration[AuthCommand.ApiHashKey] ?? string.Empty,
-            Phone = configuration[AuthCommand.PhoneKey] ?? string.Empty,
-            SessionPathName = Path.Combine(AppContext.BaseDirectory, AuthorizationService.SessionFileName),
-            MaxMatches = int.TryParse(configuration["Telegram:MaxMatches"], out var maxMatches) && maxMatches > 0
-                ? maxMatches
-                : 1000,
             MaxParallelSearches = int.TryParse(configuration["Telegram:MaxParallelSearches"], out var parallel) && parallel > 0
                 ? parallel
                 : 4,
-        };
-    }
-
-    private static ToolsOptions CreateToolsOptions(ConfigurationManager configuration, TelegramClientOptions telegramOptions)
-    {
-        var configuredPageSize = int.TryParse(configuration["Tools:DefaultPageSize"], out var pageSize) ? pageSize : 20;
-        return new ToolsOptions
-        {
             DefaultPageSize = configuredPageSize is >= 1 and <= 100 ? configuredPageSize : 20,
-            MaxMatches = telegramOptions.MaxMatches,
+            MaxMatches = configuredMaxMatches > 0 ? configuredMaxMatches : 1000,
         };
     }
 

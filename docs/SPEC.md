@@ -4,7 +4,7 @@
 
 ## 1. Цель и границы
 
-Сервер предоставляет **ровно один MCP tool** — `search_folder_messages`. Tool получает название папки Telegram, ключевые слова и период, ищет сообщения во всех чатах папки и возвращает подходящие: ссылку на сообщение, текст и вложенные ссылки. Вложенные изображения, документы и видео не возвращаются и не скачиваются.
+Сервер предоставляет **ровно один MCP tool** — `search_folder_messages`. Tool получает название папки Telegram, ключевые слова и период, ищет сообщения в явно добавленных и закреплённых чатах папки и возвращает подходящие: ссылку на сообщение, текст и вложенные ссылки. Чаты, входящие в папку только по динамическим правилам, не обрабатываются. Вложенные изображения, документы и видео не возвращаются и не скачиваются.
 
 Ограничения:
 
@@ -64,7 +64,7 @@ TelegramMcp.CLI  ──►  TelegramMcp.Tools  ──►  TelegramMcp.TelegramCl
 
 ## 4. Воркфлоу работы с Telegram
 
-Точные сигнатуры методов сверить с WTelegramClient 4.4.12 (`Messages_GetDialogFilters`, `Messages_GetAllDialogs`, `Messages_Search<T>`); ниже описаны методы API Telegram.
+Точные сигнатуры методов сверить с WTelegramClient 4.4.12 (`Messages_GetDialogFilters`, `Messages_Search<T>`); ниже описаны методы API Telegram.
 
 ### Шаг 1 — Найти папку: `messages.getDialogFilters` (1 запрос)
 
@@ -75,14 +75,8 @@ TelegramMcp.CLI  ──►  TelegramMcp.Tools  ──►  TelegramMcp.TelegramCl
 
 ### Шаг 2 — Развернуть папку в список чатов
 
-Telegram не разворачивает папку на стороне сервера.
-
-- **Явная папка** (нет флагов `contacts`, `non_contacts`, `groups`, `broadcasts`, `bots`, `exclude_muted`, `exclude_read`, `exclude_archived` и нет `exclude_peers`): чаты = `include_peers` ∪ `pinned_peers`. Это `InputPeer` с уже заполненным `access_hash`. **Дополнительных запросов нет.**
-- **Папка с правилами** (есть любой флаг или `exclude_peers`): один раз вызвать `messages.getDialogs` (`Messages_GetAllDialogs`, пагинацию делает библиотека) на поиск (без кэша) и вычислить правила локально:
-  - `include_peers`/`pinned_peers` включаются всегда;
-  - флаги добавляют диалоги по типу (пользователь/бот/контакт → `contacts`/`non_contacts`/`bots`; обычная группа или супергруппа → `groups`; канал → `broadcasts`);
-  - `exclude_muted`, `exclude_read`, `exclude_archived` и `exclude_peers` исключают диалоги.
-- Затем чаты фильтруются по возможности построить публичную ссылку (раздел 5, «Построение ссылки»): остаются только каналы и супергруппы. Личные диалоги и обычные группы пропускаются; их количество попадает в `warnings`.
+Чаты берутся только из `include_peers` и `pinned_peers` и дедуплицируются по типу и ID. Динамические правила папки не применяются: чаты, входящие только по правилам, не ищутся. Дополнительный запрос списка диалогов не выполняется.
+- Затем чаты фильтруются по возможности построить публичную ссылку (раздел 5, «Построение ссылки»): остаются только каналы и супергруппы. Личные диалоги и обычные группы пропускаются; их названия запрашиваются вместе через `messages.getPeerDialogs`, после чего для каждого добавляется отдельное предупреждение. Если название получить не удалось, предупреждение содержит тип и ID чата и причину.
 
 ### Шаг 3 — Поиск по каждому чату: `messages.search` (1+ запрос на чат и ключевое слово)
 
@@ -106,10 +100,10 @@ Telegram не разворачивает папку на стороне серв
 
 | Случай | Запросы |
 |---|---|
-| Явная папка, N чатов, 1 слово, мало совпадений | 1 (папки) + N |
-| Явная папка, N чатов, K слов, `any` | 1 + N·K (+ постраничная загрузка) |
-| Явная папка, N чатов, K слов, `all` | 1 + N (+ постраничная загрузка) |
-| Папка с правилами | + серия `getDialogs` |
+| N явно добавленных чатов, 1 слово, мало совпадений | 1 (папки) + N |
+| N явно добавленных чатов, K слов, `any` | 1 + N·K (+ постраничная загрузка) |
+| N явно добавленных чатов, K слов, `all` | 1 + N (+ постраничная загрузка) |
+| Один или несколько чатов без поддерживаемой ссылки | + 1 запрос для получения названий |
 | Следующие страницы выдачи агенту | **0** |
 
 Не используются: `messages.exportMessageLink` (запрос на каждое сообщение), `messages.getHistory` для сканирования, `messages.searchGlobal` (нельзя ограничить пользовательской папкой, потребовал бы лишней постраничной загрузки).
@@ -143,7 +137,7 @@ Telegram не разворачивает папку на стороне серв
 
 ## 6. Кэширование и состояние пагинации
 
-**Кэширования данных Telegram нет.** Агент вызывает tool несколько раз в день, за это время любой кэш папок или диалогов устаревает, поэтому каждый новый поиск заново читает список папок (1 запрос) и, для папок с правилами, диалоги.
+**Кэширования данных Telegram нет.** Каждый новый поиск заново читает список папок (1 запрос); список диалогов для динамических правил не запрашивается.
 
 Единственное состояние — набор результатов одного поиска, нужный для пагинации (следующие страницы выдаются без новых запросов к Telegram). Это не кэш между поисками, а временное хранилище страниц. Поскольку оно хранит результаты взаимодействия с Telegram и нужно, чтобы не повторять запросы, **оно живёт в `TelegramClient`**, а не в `Tools`:
 
@@ -158,7 +152,7 @@ Telegram не разворачивает папку на стороне серв
 
 ### Tool `search_folder_messages`
 
-Описание (видит агент, на английском): *Searches messages in all chats of a Telegram folder by keywords within a period. Returns links to messages, their text and links contained in them. Media (photos, documents, videos) is not returned. Chats without a public message link (private dialogs, basic groups) are skipped.*
+Описание (видит агент, на английском): *Searches messages in explicitly added or pinned chats of a Telegram folder by keywords within a period. Chats included only by folder rules are not searched. Returns links to messages, their text and links contained in them. Media is not returned. Private dialogs and basic groups are skipped.*
 
 #### Вход
 
@@ -191,7 +185,7 @@ Telegram не разворачивает папку на стороне серв
       "links": ["https://example.com/a"]
     }
   ],
-  "warnings": ["Skipped 3 chats without public message links.", "Chat 'X' skipped: flood wait 120s."],
+  "warnings": ["Chat 'Example' skipped: no supported message link.", "Chat 'X' skipped: flood wait 120s."],
   "truncated": false,
   "complete": false
 }
@@ -243,7 +237,7 @@ public sealed record FoundMessage(
     string Link, string ChatTitle, DateTimeOffset Date, string Text, IReadOnlyList<string> Links);
 ```
 
-Ожидаемые ошибки поиска и пагинации возвращаются в `FolderSearchResult`: статус, страница при успехе и данные ошибки (например, `AvailableFolders`). Внутренние компоненты (за интерфейсами там, где есть ввод-вывод Telegram, чтобы можно было мокать): провайдер папок, провайдер диалогов, резолвер «папка → чаты», поисковик сообщений, хранилище наборов результатов, `MessageLinkBuilder` (чистый), `MessageLinkExtractor` (чистый).
+Ожидаемые ошибки поиска и пагинации возвращаются в `FolderSearchResult`: статус, страница при успехе и данные ошибки (например, `AvailableFolders`). Внутренние компоненты (за интерфейсами там, где есть ввод-вывод Telegram, чтобы можно было мокать): провайдер папок, резолвер «папка → чаты», поисковик сообщений, хранилище наборов результатов, `MessageLinkBuilder` (чистый), `MessageLinkExtractor` (чистый).
 
 `Tools`: класс `TelegramTools` с `[McpServerToolType]` и единственным методом `[McpServerTool(Name = "search_folder_messages")]`; валидация аргументов, формирование и разбор `cursor` (`searchId:offset`), усечение текста по `maxTextLength`, маппинг результатов и ошибок внешних библиотек в ответ MCP; `ToolsOptions` (`MaxMatches`, размер страницы по умолчанию). Состояния и обращений к Telegram в `Tools` нет.
 

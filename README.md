@@ -1,7 +1,8 @@
 # TelegramMcp
 
-An [MCP](https://modelcontextprotocol.io) server for Telegram. It reads messages from the chats and channels
-that belong to a specific Telegram folder, and exposes them to MCP clients. The Telegram access is built on top of
+An [MCP](https://modelcontextprotocol.io) server for Telegram. It reads messages from explicitly added or pinned chats and channels
+in a specific Telegram folder, and exposes them to MCP clients. Chats included only by folder rules are not searched.
+The Telegram access is built on top of
 [WTelegramClient](https://github.com/wiz0u/WTelegramClient), which works as a regular user account (MTProto), not as a bot.
 
 The stdio MCP server and authorization command-line utility are available.
@@ -58,6 +59,8 @@ To switch to another account or to start over, delete `telegram.session` and rep
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download)
 - A Telegram account and an application created at [my.telegram.org](https://my.telegram.org)
+
+NuGet package versions are managed centrally in `Directory.Packages.props`; the test project SDK version is in `global.json`.
 
 ## MCP server
 
