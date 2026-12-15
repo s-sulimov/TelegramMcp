@@ -11,7 +11,7 @@ using Sulimov.TelegramMcp.TelegramClient;
 [DoNotParallelize]
 public sealed class TelegramToolsTests
 {
-    private static readonly IFolderMessageSearchService SearchServiceMock = Substitute.For<IFolderMessageSearchService>();
+    private static readonly IMessageSearchService SearchServiceMock = Substitute.For<IMessageSearchService>();
     private static readonly ILogger<TelegramTools> LoggerMock = Substitute.For<ILogger<TelegramTools>>();
 
     [TestInitialize]
@@ -25,7 +25,7 @@ public sealed class TelegramToolsTests
     public async Task MissingTelegramSessionReturnsNotAuthorized()
     {
         // Arrange
-        SearchServiceMock.SearchAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
+        SearchServiceMock.SearchInFolderAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
             .Returns(FolderSearchResult.NotAuthorized());
         TelegramTools tools = new(SearchServiceMock, new ToolsOptions(), NullLogger<TelegramTools>.Instance);
 
@@ -46,7 +46,7 @@ public sealed class TelegramToolsTests
     public async Task InvalidConfigurationReturnsActionableErrorWithoutLeakingValue()
     {
         // Arrange
-        SearchServiceMock.SearchAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
+        SearchServiceMock.SearchInFolderAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
             .Returns(FolderSearchResult.InvalidConfiguration("Telegram ApiHash must contain exactly 32 hexadecimal characters."));
         TelegramTools tools = new(SearchServiceMock, new ToolsOptions(), NullLogger<TelegramTools>.Instance);
 
@@ -68,7 +68,7 @@ public sealed class TelegramToolsTests
     public async Task FolderNotFoundResultReturnsAvailableFolders()
     {
         // Arrange
-        SearchServiceMock.SearchAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
+        SearchServiceMock.SearchInFolderAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
             .Returns(FolderSearchResult.FolderNotFound(["Work", "News"]));
         TelegramTools tools = new(SearchServiceMock, new ToolsOptions(), NullLogger<TelegramTools>.Instance);
 
@@ -88,7 +88,7 @@ public sealed class TelegramToolsTests
     public async Task SearchFailureLogsEventName()
     {
         // Arrange
-        SearchServiceMock.SearchAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
+        SearchServiceMock.SearchInFolderAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<FolderSearchResult>(new IOException("Search failed.")));
         LoggerMock.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         TelegramTools tools = new(SearchServiceMock, new ToolsOptions(), LoggerMock);
@@ -113,7 +113,7 @@ public sealed class TelegramToolsTests
         Exception exception = cancellation
             ? new OperationCanceledException()
             : new InvalidOperationException("Unexpected failure.");
-        SearchServiceMock.SearchAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
+        SearchServiceMock.SearchInFolderAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<FolderSearchResult>(exception));
         SearchServiceMock.GetPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<FolderSearchResult>(exception));
@@ -142,7 +142,7 @@ public sealed class TelegramToolsTests
     public async Task InvalidSearchResultReturnsErrorAndLogs(bool continuation)
     {
         // Arrange
-        SearchServiceMock.SearchAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
+        SearchServiceMock.SearchInFolderAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
             .Returns(FolderSearchResult.Success(null!));
         SearchServiceMock.GetPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(FolderSearchResult.Success(null!));
@@ -179,7 +179,7 @@ public sealed class TelegramToolsTests
             false,
             true,
             6);
-        SearchServiceMock.SearchAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
+        SearchServiceMock.SearchInFolderAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
             .Returns(FolderSearchResult.Success(page));
         TelegramTools tools = new(SearchServiceMock, new ToolsOptions(), NullLogger<TelegramTools>.Instance);
 
@@ -220,7 +220,7 @@ public sealed class TelegramToolsTests
             false,
             true,
             length);
-        SearchServiceMock.SearchAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
+        SearchServiceMock.SearchInFolderAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
             .Returns(FolderSearchResult.Success(page));
         TelegramTools tools = new(SearchServiceMock, new ToolsOptions(), NullLogger<TelegramTools>.Instance);
 
@@ -279,8 +279,8 @@ public sealed class TelegramToolsTests
         Assert.AreEqual(
             cursor.Length == 0 ? "InvalidArguments" : FolderSearchStatus.CursorExpired.ToString(),
             document.RootElement.GetProperty("code").GetString());
-        Assert.AreEqual(0, GetServiceCallArguments(nameof(IFolderMessageSearchService.SearchAsync)).Length);
-        Assert.AreEqual(0, GetServiceCallArguments(nameof(IFolderMessageSearchService.GetPageAsync)).Length);
+        Assert.AreEqual(0, GetServiceCallArguments(nameof(IMessageSearchService.SearchInFolderAsync)).Length);
+        Assert.AreEqual(0, GetServiceCallArguments(nameof(IMessageSearchService.GetPageAsync)).Length);
     }
 
     [TestMethod]
@@ -295,7 +295,7 @@ public sealed class TelegramToolsTests
             [],
             false,
             true);
-        SearchServiceMock.SearchAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
+        SearchServiceMock.SearchInFolderAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
             .Returns(FolderSearchResult.Success(page));
         SearchServiceMock.GetPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(FolderSearchResult.CursorExpired());
@@ -310,7 +310,7 @@ public sealed class TelegramToolsTests
         await tools.SearchFolderMessagesAsync(cursor: cursor);
 
         // Assert
-        var pageCalls = GetServiceCallArguments(nameof(IFolderMessageSearchService.GetPageAsync));
+        var pageCalls = GetServiceCallArguments(nameof(IMessageSearchService.GetPageAsync));
         Assert.AreEqual("id:1", cursor);
         Assert.AreEqual(1, pageCalls.Length);
         Assert.AreEqual("id", pageCalls[0][0]);
@@ -332,7 +332,7 @@ public sealed class TelegramToolsTests
         using var pageJson = JsonDocument.Parse(((TextContentBlock)page.Content.Single()).Text);
 
         // Assert
-        var pageCalls = GetServiceCallArguments(nameof(IFolderMessageSearchService.GetPageAsync));
+        var pageCalls = GetServiceCallArguments(nameof(IMessageSearchService.GetPageAsync));
         Assert.AreEqual(FolderSearchStatus.CursorExpired.ToString(), pageJson.RootElement.GetProperty("code").GetString());
         Assert.AreEqual(1, pageCalls.Length);
         Assert.AreEqual("id", pageCalls[0][0]);
@@ -366,7 +366,7 @@ public sealed class TelegramToolsTests
         JsonElement message = document.RootElement.GetProperty("messages")[0];
 
         // Assert
-        var pageCalls = GetServiceCallArguments(nameof(IFolderMessageSearchService.GetPageAsync));
+        var pageCalls = GetServiceCallArguments(nameof(IMessageSearchService.GetPageAsync));
         JsonElement pageJson = document.RootElement.GetProperty("page");
         if (hasNextPage)
         {
@@ -402,7 +402,7 @@ public sealed class TelegramToolsTests
         Assert.IsTrue(result.IsError);
         Assert.AreEqual("InvalidArguments", document.RootElement.GetProperty("code").GetString());
         Assert.AreEqual($"{parameter} must be a valid UTC date in yyyy-MM-ddTHH:mm:ssZ format.", document.RootElement.GetProperty("message").GetString());
-        Assert.AreEqual(0, GetServiceCallArguments(nameof(IFolderMessageSearchService.SearchAsync)).Length);
+        Assert.AreEqual(0, GetServiceCallArguments(nameof(IMessageSearchService.SearchInFolderAsync)).Length);
     }
 
     [TestMethod]
@@ -425,7 +425,7 @@ public sealed class TelegramToolsTests
             "keywords must contain 1 to 10 non-empty words or phrases.; matchMode must be \"any\" or \"all\".; " +
             "from must be a valid UTC date in yyyy-MM-ddTHH:mm:ssZ format.; to must be a valid UTC date in yyyy-MM-ddTHH:mm:ssZ format.",
             document.RootElement.GetProperty("message").GetString());
-        Assert.AreEqual(0, GetServiceCallArguments(nameof(IFolderMessageSearchService.SearchAsync)).Length);
+        Assert.AreEqual(0, GetServiceCallArguments(nameof(IMessageSearchService.SearchInFolderAsync)).Length);
     }
 
     [TestMethod]
@@ -442,7 +442,7 @@ public sealed class TelegramToolsTests
 
         // Assert
         Assert.AreEqual("folder is required when cursor is not set.; from must not be later than to.", document.RootElement.GetProperty("message").GetString());
-        Assert.AreEqual(0, GetServiceCallArguments(nameof(IFolderMessageSearchService.SearchAsync)).Length);
+        Assert.AreEqual(0, GetServiceCallArguments(nameof(IMessageSearchService.SearchInFolderAsync)).Length);
     }
 
     [TestMethod]
@@ -450,7 +450,7 @@ public sealed class TelegramToolsTests
     {
         // Arrange
         FolderSearchRequest? request = null;
-        SearchServiceMock.SearchAsync(Arg.Do<FolderSearchRequest>(value => request = value), Arg.Any<CancellationToken>())
+        SearchServiceMock.SearchInFolderAsync(Arg.Do<FolderSearchRequest>(value => request = value), Arg.Any<CancellationToken>())
             .Returns(FolderSearchResult.FolderNotFound([]));
         TelegramTools tools = new(SearchServiceMock, new ToolsOptions(), NullLogger<TelegramTools>.Instance);
 
@@ -459,7 +459,7 @@ public sealed class TelegramToolsTests
             folder: " Work ", keywords: [" word "], matchMode: " ALL ", from: "2020-01-01T00:00:00Z", to: "2020-01-02T00:00:00Z", pageSize: 5, maxTextLength: 3);
 
         // Assert
-        var searchCalls = GetServiceCallArguments(nameof(IFolderMessageSearchService.SearchAsync));
+        var searchCalls = GetServiceCallArguments(nameof(IMessageSearchService.SearchInFolderAsync));
         Assert.AreEqual(1, searchCalls.Length);
         Assert.IsNotNull(request);
         Assert.AreEqual("Work", request.FolderTitle);

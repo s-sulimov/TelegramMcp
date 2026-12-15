@@ -1,33 +1,30 @@
 namespace Sulimov.TelegramMcp.TelegramClient;
 
-using System.Collections.Concurrent;
 using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
 using TL;
 using WTelegram;
 
 /// <summary>Default Telegram folder message search implementation.</summary>
-public sealed partial class FolderMessageSearchService : IFolderMessageSearchService, IDisposable
+public sealed partial class MessageSearchService : IMessageSearchService, IDisposable
 {
-    private const int SearchCacheCapacity = 20;
-    private static readonly TimeSpan SearchCacheTtl = TimeSpan.FromMinutes(15);
+    private const int TelegramSearchPageSize = 100;
 
     private readonly TelegramClientOptions options;
-    private readonly ILogger<FolderMessageSearchService> logger;
+    private readonly ILogger<MessageSearchService> logger;
     private readonly string sessionPathName;
     private readonly SemaphoreSlim searchSemaphore;
-    private readonly ConcurrentDictionary<string, CachedSearch> searches = new();
+    private readonly FolderSearchCache searchCache;
     private readonly Lock clientLock = new();
-    private readonly Lock cacheLock = new();
     private bool disposed;
 
-    /// <summary>Initializes a new instance of the <see cref="FolderMessageSearchService"/> class.</summary>
+    /// <summary>Initializes a new instance of the <see cref="MessageSearchService"/> class.</summary>
     /// <param name="options">Telegram client and search settings.</param>
     /// <param name="logger">Logger for Telegram search warnings and failures.</param>
     /// <param name="sessionPathName">Optional Telegram session file path.</param>
-    public FolderMessageSearchService(
+    public MessageSearchService(
         TelegramClientOptions options,
-        ILogger<FolderMessageSearchService> logger,
+        ILogger<MessageSearchService> logger,
         string? sessionPathName = null)
     {
         this.options = options;
@@ -35,6 +32,7 @@ public sealed partial class FolderMessageSearchService : IFolderMessageSearchSer
         this.sessionPathName = sessionPathName ??
             Path.Combine(AppContext.BaseDirectory, TelegramConstants.SessionFileName);
         this.searchSemaphore = new SemaphoreSlim(Math.Max(1, options.MaxParallelSearches));
+        this.searchCache = new FolderSearchCache();
     }
 
     private Client? Client
@@ -61,7 +59,7 @@ public sealed partial class FolderMessageSearchService : IFolderMessageSearchSer
     }
 
     /// <inheritdoc/>
-    public async Task<FolderSearchResult> SearchAsync(FolderSearchRequest request, CancellationToken cancellationToken)
+    public async Task<FolderSearchResult> SearchInFolderAsync(FolderSearchRequest request, CancellationToken cancellationToken)
     {
         try
         {
@@ -82,14 +80,10 @@ public sealed partial class FolderMessageSearchService : IFolderMessageSearchSer
     public Task<FolderSearchResult> GetPageAsync(string searchId, int offset, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        this.EvictExpired();
-        if (!this.searches.TryGetValue(searchId, out CachedSearch? cached))
-        {
-            return Task.FromResult(FolderSearchResult.CursorExpired());
-        }
-
-        cached.Touch();
-        return Task.FromResult(FolderSearchResult.Success(CreatePage(cached, offset)));
+        SearchResultSnapshot? cached = this.searchCache.Get(searchId);
+        return Task.FromResult(cached is null
+            ? FolderSearchResult.CursorExpired()
+            : FolderSearchResult.Success(CreatePage(cached, offset)));
     }
 
     /// <inheritdoc/>
@@ -183,52 +177,51 @@ public sealed partial class FolderMessageSearchService : IFolderMessageSearchSer
 
     private static bool IsLinkSupportedPeer(InputPeer peer) => peer is InputPeerChannel;
 
-    private static async Task<Messages_MessagesBase?> SearchMessagesPageAsync(
+    private static async Task<(Messages_MessagesBase? Response, string? Warning)> SearchMessagesPageAsync(
         Client telegram,
         InputPeer peer,
         string query,
         FolderSearchRequest request,
         int offsetId,
-        ConcurrentQueue<string> warnings,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            return await TL.SchemaExtensions.Messages_Search(
-                telegram,
-                peer,
-                query,
-                null,
-                GetTelegramLowerDate(request.From),
-                GetTelegramUpperDate(request.To),
-                offsetId,
-                0,
-                100,
-                0,
-                0,
-                0,
-                null,
-                null,
-                null,
-                []);
+            Messages_MessagesBase response = await TL.SchemaExtensions.Messages_Search(
+                client: telegram,
+                peer: peer,
+                q: query,
+                filter: null,
+                min_date: GetTelegramLowerDate(request.From),
+                max_date: GetTelegramUpperDate(request.To),
+                offset_id: offsetId,
+                add_offset: 0,
+                limit: TelegramSearchPageSize,
+                max_id: 0,
+                min_id: 0,
+                hash: 0,
+                from_id: null,
+                top_msg_id: null,
+                saved_peer_id: null,
+                saved_reaction: []);
+            return (response, null);
         }
         catch (Exception exception) when (
             exception is not RpcException { Code: 401 } and
                 (RpcException or WTException or IOException or SocketException or HttpRequestException or TimeoutException))
         {
-            warnings.Enqueue($"Chat skipped: Telegram search failed ({GetSafeError(exception)}).");
-            return null;
+            return (null, $"Chat skipped: Telegram search failed ({GetSafeError(exception)}).");
         }
     }
 
-    private static int GetNextOffset(Messages_MessagesBase response, int currentOffset)
+    private static int GetNextOffset(Messages_MessagesBase response, int currentOffsetId)
     {
-        var nextOffset = response.Messages
+        var nextOffsetId = response.Messages
             .OfType<Message>()
             .Select(message => (int?)message.id)
             .Min();
-        return nextOffset is null || (currentOffset != 0 && nextOffset >= currentOffset) ? 0 : nextOffset.Value;
+        return nextOffsetId is null || (currentOffsetId != 0 && nextOffsetId >= currentOffsetId) ? 0 : nextOffsetId.Value;
     }
 
     private static bool MatchesAllKeywords(Message message, FolderSearchRequest request)
@@ -279,7 +272,7 @@ public sealed partial class FolderMessageSearchService : IFolderMessageSearchSer
             : exception.GetType().Name;
     }
 
-    private static FolderSearchPage CreatePage(CachedSearch cached, int offset)
+    private static FolderSearchPage CreatePage(SearchResultSnapshot cached, int offset)
     {
         var safeOffset = Math.Max(0, offset);
         var safeSize = Math.Clamp(cached.PageSize, 1, 100);
@@ -325,33 +318,38 @@ public sealed partial class FolderMessageSearchService : IFolderMessageSearchSer
         return (supportedPeers, warnings);
     }
 
-    private static async Task SearchQueryAsync(
+    private static async Task<SearchResult> SearchKeywordAsync(
         Client telegram,
         InputPeer peer,
         string query,
         FolderSearchRequest request,
-        SearchResultAccumulator found,
-        ConcurrentQueue<string> warnings,
         CancellationToken cancellationToken)
     {
+        List<FoundEntry> entries = [];
+        List<string> warnings = [];
         var offsetId = 0;
         var queryMatchLimit = Math.Max(1, request.MaxMatches);
         var queryMatchCount = 0;
         HashSet<(long PeerId, int MessageId)> processedMessages = [];
 
-        while (true)
+        Messages_MessagesBase? response;
+        do
         {
-            Messages_MessagesBase? response = await SearchMessagesPageAsync(
+            (response, var warning) = await SearchMessagesPageAsync(
                 telegram,
                 peer,
                 query,
                 request,
                 offsetId,
-                warnings,
                 cancellationToken);
+            if (warning is not null)
+            {
+                warnings.Add(warning);
+            }
+
             if (response is null)
             {
-                return;
+                return new SearchResult(entries, warnings);
             }
 
             foreach (Message message in response.Messages.OfType<Message>())
@@ -362,25 +360,23 @@ public sealed partial class FolderMessageSearchService : IFolderMessageSearchSer
                     continue;
                 }
 
-                found.TryAdd(key.PeerId, key.MessageId, foundMessage);
+                entries.Add(new FoundEntry(key.PeerId, key.MessageId, foundMessage));
                 queryMatchCount++;
                 if (queryMatchCount > queryMatchLimit)
                 {
-                    return;
+                    return new SearchResult(entries, warnings);
                 }
-            }
-
-            if (response.Messages.Length < 100)
-            {
-                return;
             }
 
             offsetId = GetNextOffset(response, offsetId);
             if (offsetId == 0)
             {
-                return;
+                return new SearchResult(entries, warnings);
             }
         }
+        while (response.Messages.Length >= TelegramSearchPageSize);
+
+        return new SearchResult(entries, warnings);
     }
 
     [LoggerMessage(
@@ -442,9 +438,9 @@ public sealed partial class FolderMessageSearchService : IFolderMessageSearchSer
         cancellationToken.ThrowIfCancellationRequested();
         DialogFilterBase folder = tgFolders.First();
         (List<InputPeer> peers, List<string> peerWarnings) = GetPeers(folder);
-        (SearchResultAccumulator found, List<string> searchWarnings) = await this.SearchMessagesAsync(telegram, peers, request, cancellationToken);
+        (SearchResultBuilder searchResult, List<string> searchWarnings) = await this.SearchMessagesAsync(telegram, peers, request, cancellationToken);
         string[] warnings = [.. peerWarnings, .. searchWarnings];
-        return this.CreateSearchResult(request, found, warnings);
+        return this.CreateSearchResult(request, searchResult, warnings);
     }
 
     private FolderSearchResult? ValidateClientSettings()
@@ -459,7 +455,7 @@ public sealed partial class FolderMessageSearchService : IFolderMessageSearchSer
         };
     }
 
-    private async Task<(SearchResultAccumulator Found, List<string> Warnings)> SearchMessagesAsync(
+    private async Task<(SearchResultBuilder SearchResult, List<string> Warnings)> SearchMessagesAsync(
         Client telegram,
         List<InputPeer> peers,
         FolderSearchRequest request,
@@ -467,42 +463,51 @@ public sealed partial class FolderMessageSearchService : IFolderMessageSearchSer
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        ConcurrentQueue<string> warnings = new();
-        SearchResultAccumulator found = new(request.MaxMatches);
-        IEnumerable<Task> tasks = peers.Select(peer => this.SearchPeerAsync(
+        IEnumerable<Task<SearchResult>> tasks = peers.Select(peer => this.SearchPeerMessagesAsync(
             telegram,
             peer,
             request,
-            found,
-            warnings,
             cancellationToken));
-        await Task.WhenAll(tasks);
-        return (found, [.. warnings]);
+        SearchResult[] rawResults = await Task.WhenAll(tasks);
+
+        SearchResultBuilder searchResult = new(request.MaxMatches);
+        List<string> warnings = [];
+        foreach (SearchResult result in rawResults)
+        {
+            foreach (FoundEntry entry in result.Entries)
+            {
+                searchResult.TryAdd(entry.PeerId, entry.MessageId, entry.Message);
+            }
+
+            warnings.AddRange(result.Warnings);
+        }
+
+        return (searchResult, warnings);
     }
 
     private FolderSearchResult CreateSearchResult(
         FolderSearchRequest request,
-        SearchResultAccumulator found,
+        SearchResultBuilder searchResult,
         string[] warnings)
     {
-        var complete = warnings.Length == 0 && !found.Truncated;
+        var complete = warnings.Length == 0 && !searchResult.Truncated;
         var searchId = Guid.NewGuid().ToString("N");
-        CachedSearch cached = new(searchId, found.GetOrdered(), warnings, found.Truncated, complete, request.PageSize, request.MaxTextLength);
-        this.Store(searchId, cached);
-        return FolderSearchResult.Success(CreatePage(cached, 0));
+        SearchResultSnapshot snapshot = new(searchId, searchResult.GetOrdered(), warnings, searchResult.Truncated, complete, request.PageSize, request.MaxTextLength);
+        this.searchCache.Store(snapshot);
+        return FolderSearchResult.Success(CreatePage(snapshot, 0));
     }
 
-    private async Task SearchPeerAsync(
+    private async Task<SearchResult> SearchPeerMessagesAsync(
         Client telegram,
         InputPeer peer,
         FolderSearchRequest request,
-        SearchResultAccumulator found,
-        ConcurrentQueue<string> warnings,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         await this.searchSemaphore.WaitAsync(cancellationToken);
 
+        List<FoundEntry> entries = [];
+        List<string> warnings = [];
         try
         {
             IReadOnlyList<string> queries = request.MatchMode == MatchMode.All
@@ -510,119 +515,32 @@ public sealed partial class FolderMessageSearchService : IFolderMessageSearchSer
                 : request.Keywords;
             foreach (var query in queries)
             {
-                await SearchQueryAsync(
+                SearchResult queryResult = await SearchKeywordAsync(
                     telegram,
                     peer,
                     query,
                     request,
-                    found,
-                    warnings,
                     cancellationToken);
+                entries.AddRange(queryResult.Entries);
+                warnings.AddRange(queryResult.Warnings);
             }
         }
         catch (Exception ex)
         {
             var error = GetSafeError(ex);
-            warnings.Enqueue($"Chat {peer.GetType().Name} {peer.ID} skipped: Telegram search failed ({error}).");
+            warnings.Add($"Chat {peer.GetType().Name} {peer.ID} skipped: Telegram search failed ({error}).");
         }
         finally
         {
             this.searchSemaphore.Release();
         }
+
+        return new SearchResult(entries, warnings);
     }
 
-    private void EvictOldestSearches()
-    {
-        while (this.searches.Count >= Math.Max(1, SearchCacheCapacity))
-        {
-            CachedSearch? oldest = this.searches.Values
-                .OrderBy(search => search.LastUsedUtcTicks)
-                .FirstOrDefault();
-            if (oldest is null)
-            {
-                break;
-            }
-
-            this.searches.TryRemove(oldest.SearchId, out _);
-        }
-    }
-
-    private void EvictExpired()
-    {
-        DateTimeOffset cutoff = DateTimeOffset.UtcNow - SearchCacheTtl;
-        foreach (KeyValuePair<string, CachedSearch> pair in this.searches)
-        {
-            if (pair.Value.LastUsedUtcTicks < cutoff.UtcTicks)
-            {
-                this.searches.TryRemove(pair.Key, out _);
-            }
-        }
-    }
-
-    private void Store(string searchId, CachedSearch cached)
-    {
-        lock (this.cacheLock)
-        {
-            this.EvictExpired();
-            this.EvictOldestSearches();
-            this.searches[searchId] = cached;
-        }
-    }
-
-    /// <summary>A cached search snapshot and its paging parameters.</summary>
-    private sealed class CachedSearch
-    {
-        private long lastUsedUtcTicks;
-
-        /// <summary>Initializes a new instance of the <see cref="CachedSearch"/> class.</summary>
-        /// <param name="searchId">Identifier of the search.</param>
-        /// <param name="messages">Ordered search matches.</param>
-        /// <param name="warnings">Warnings collected during the search.</param>
-        /// <param name="truncated">Whether the result limit was reached.</param>
-        /// <param name="complete">Whether the search completed without omissions.</param>
-        /// <param name="pageSize">Maximum number of messages per page.</param>
-        /// <param name="maxTextLength">Optional maximum length of message text.</param>
-        public CachedSearch(string searchId, IReadOnlyList<FoundMessage> messages, IReadOnlyList<string> warnings, bool truncated, bool complete, int pageSize, int? maxTextLength)
-        {
-            this.SearchId = searchId;
-            this.Messages = messages;
-            this.Warnings = warnings;
-            this.Truncated = truncated;
-            this.Complete = complete;
-            this.PageSize = pageSize;
-            this.MaxTextLength = maxTextLength;
-            this.lastUsedUtcTicks = DateTimeOffset.UtcNow.UtcTicks;
-        }
-
-        /// <summary>Gets the search identifier.</summary>
-        public string SearchId { get; }
-
-        /// <summary>Gets the ordered matches.</summary>
-        public IReadOnlyList<FoundMessage> Messages { get; }
-
-        /// <summary>Gets the search warnings.</summary>
-        public IReadOnlyList<string> Warnings { get; }
-
-        /// <summary>Gets a value indicating whether the result limit was reached.</summary>
-        public bool Truncated { get; }
-
-        /// <summary>Gets a value indicating whether the search completed without omissions.</summary>
-        public bool Complete { get; }
-
-        /// <summary>Gets the page size.</summary>
-        public int PageSize { get; }
-
-        /// <summary>Gets the optional maximum length of message text.</summary>
-        public int? MaxTextLength { get; }
-
-        /// <summary>Gets the UTC ticks of the most recent access.</summary>
-        public long LastUsedUtcTicks => Interlocked.Read(ref this.lastUsedUtcTicks);
-
-        /// <summary>Updates the most recent access time.</summary>
-        public void Touch() => Interlocked.Exchange(
-            ref this.lastUsedUtcTicks,
-            DateTimeOffset.UtcNow.UtcTicks);
-    }
+    private readonly record struct FoundEntry(long PeerId, int MessageId, FoundMessage Message);
 
     private sealed record FolderDescriptor(string Title, DialogFilterBase Filter);
+
+    private sealed record SearchResult(List<FoundEntry> Entries, List<string> Warnings);
 }

@@ -1,7 +1,7 @@
 namespace Sulimov.TelegramMcp.TelegramClient;
 
 /// <summary>Retains the newest unique messages up to the configured result limit.</summary>
-internal sealed class SearchResultAccumulator
+internal sealed class SearchResultBuilder
 {
     private readonly int maxMatches;
     private readonly Lock sync = new();
@@ -9,9 +9,9 @@ internal sealed class SearchResultAccumulator
     private readonly Dictionary<(long PeerId, int MessageId), Entry> entries = [];
     private bool truncated;
 
-    /// <summary>Initializes a new instance of the <see cref="SearchResultAccumulator"/> class.</summary>
+    /// <summary>Initializes a new instance of the <see cref="SearchResultBuilder"/> class.</summary>
     /// <param name="maxMatches">Maximum number of retained matches.</param>
-    public SearchResultAccumulator(int maxMatches)
+    public SearchResultBuilder(int maxMatches)
     {
         this.maxMatches = Math.Max(1, maxMatches);
     }

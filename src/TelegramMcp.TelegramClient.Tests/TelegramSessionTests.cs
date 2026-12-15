@@ -10,10 +10,10 @@ public sealed class TelegramSessionTests
     public async Task MissingSessionFailsWithoutCreatingFile()
     {
         var path = Path.Combine(Path.GetTempPath(), $"telegram-test-{Guid.NewGuid():N}.session");
-        using FolderMessageSearchService service = new(new TelegramClientOptions(), NullLogger<FolderMessageSearchService>.Instance, path);
+        using MessageSearchService service = new(new TelegramClientOptions(), NullLogger<MessageSearchService>.Instance, path);
         FolderSearchRequest request = new("folder", ["word"], MatchMode.Any, DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow, 10, 10);
 
-        FolderSearchResult result = await service.SearchAsync(request, CancellationToken.None);
+        FolderSearchResult result = await service.SearchInFolderAsync(request, CancellationToken.None);
 
         Assert.AreEqual(FolderSearchStatus.NotAuthorized, result.Status);
         Assert.IsFalse(File.Exists(path));
@@ -26,13 +26,13 @@ public sealed class TelegramSessionTests
         try
         {
             using FileStream session = new(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-            FolderMessageSearchService service = new(
+            MessageSearchService service = new(
                 new TelegramClientOptions
                 {
                     ApiId = "123",
                     ApiHash = "00000000000000000000000000000000",
                 },
-                NullLogger<FolderMessageSearchService>.Instance,
+                NullLogger<MessageSearchService>.Instance,
                 path);
 
             service.Dispose();
@@ -66,12 +66,12 @@ public sealed class TelegramSessionTests
             }
 
             Assert.IsTrue(File.Exists(path));
-            using FolderMessageSearchService service = new(options, NullLogger<FolderMessageSearchService>.Instance, path);
+            using MessageSearchService service = new(options, NullLogger<MessageSearchService>.Instance, path);
             FolderSearchRequest request = new("folder", ["word"], MatchMode.Any, DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow, 10, 10);
-            FolderSearchResult result = await service.SearchAsync(request, CancellationToken.None);
+            FolderSearchResult result = await service.SearchInFolderAsync(request, CancellationToken.None);
             Assert.AreEqual(FolderSearchStatus.NotAuthorized, result.Status);
 
-            FolderSearchResult retry = await service.SearchAsync(request, CancellationToken.None);
+            FolderSearchResult retry = await service.SearchInFolderAsync(request, CancellationToken.None);
             Assert.AreEqual(FolderSearchStatus.NotAuthorized, retry.Status);
             using FileStream session = new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         }
@@ -99,17 +99,17 @@ public sealed class TelegramSessionTests
                 Assert.AreEqual(0L, client.UserId);
             }
 
-            using FolderMessageSearchService service = new(
+            using MessageSearchService service = new(
                 new TelegramClientOptions
                 {
                     ApiId = "123",
                     ApiHash = $" \t{apiHash}\r\n",
                 },
-                NullLogger<FolderMessageSearchService>.Instance,
+                NullLogger<MessageSearchService>.Instance,
                 path);
             FolderSearchRequest request = new("folder", ["word"], MatchMode.Any, DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow, 10, 10);
 
-            FolderSearchResult result = await service.SearchAsync(request, CancellationToken.None);
+            FolderSearchResult result = await service.SearchInFolderAsync(request, CancellationToken.None);
 
             Assert.AreEqual(FolderSearchStatus.NotAuthorized, result.Status);
         }
@@ -132,18 +132,18 @@ public sealed class TelegramSessionTests
             {
             }
 
-            using FolderMessageSearchService service = new(
+            using MessageSearchService service = new(
                 new TelegramClientOptions
                 {
                     ApiId = "123",
                     ApiHash = apiHash,
                 },
-                NullLogger<FolderMessageSearchService>.Instance,
+                NullLogger<MessageSearchService>.Instance,
                 path);
             FolderSearchRequest request = new("folder", ["word"], MatchMode.Any, DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow, 10, 10);
 
-            FolderSearchResult first = await service.SearchAsync(request, CancellationToken.None);
-            FolderSearchResult second = await service.SearchAsync(request, CancellationToken.None);
+            FolderSearchResult first = await service.SearchInFolderAsync(request, CancellationToken.None);
+            FolderSearchResult second = await service.SearchInFolderAsync(request, CancellationToken.None);
             Assert.AreEqual(FolderSearchStatus.InvalidConfiguration, first.Status);
             Assert.AreEqual(FolderSearchStatus.InvalidConfiguration, second.Status);
             using FileStream session = new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
@@ -166,17 +166,17 @@ public sealed class TelegramSessionTests
             {
             }
 
-            using FolderMessageSearchService service = new(
+            using MessageSearchService service = new(
                 new TelegramClientOptions
                 {
                     ApiId = apiId,
                     ApiHash = "00000000000000000000000000000000",
                 },
-                NullLogger<FolderMessageSearchService>.Instance,
+                NullLogger<MessageSearchService>.Instance,
                 path);
             FolderSearchRequest request = new("folder", ["word"], MatchMode.Any, DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow, 10, 10);
 
-            FolderSearchResult result = await service.SearchAsync(request, CancellationToken.None);
+            FolderSearchResult result = await service.SearchInFolderAsync(request, CancellationToken.None);
 
             Assert.AreEqual(FolderSearchStatus.InvalidConfiguration, result.Status);
             StringAssert.Contains(result.Details!, "ApiId");
@@ -210,17 +210,17 @@ public sealed class TelegramSessionTests
         try
         {
             using FileStream session = new(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-            using FolderMessageSearchService service = new(
+            using MessageSearchService service = new(
                 new TelegramClientOptions
                 {
                     ApiId = "123",
                     ApiHash = "00000000000000000000000000000000",
                 },
-                NullLogger<FolderMessageSearchService>.Instance,
+                NullLogger<MessageSearchService>.Instance,
                 path);
             FolderSearchRequest request = new("folder", ["word"], MatchMode.Any, DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow, 10, 10);
 
-            await Assert.ThrowsExactlyAsync<IOException>(() => service.SearchAsync(request, CancellationToken.None));
+            await Assert.ThrowsExactlyAsync<IOException>(() => service.SearchInFolderAsync(request, CancellationToken.None));
         }
         finally
         {
@@ -231,9 +231,9 @@ public sealed class TelegramSessionTests
     [TestMethod]
     public async Task UnknownSearchReturnsExpiredResult()
     {
-        using FolderMessageSearchService service = new(
+        using MessageSearchService service = new(
             new TelegramClientOptions(),
-            NullLogger<FolderMessageSearchService>.Instance);
+            NullLogger<MessageSearchService>.Instance);
 
         FolderSearchResult result = await service.GetPageAsync("missing", 0, CancellationToken.None);
 

@@ -1,7 +1,7 @@
 namespace Sulimov.TelegramMcp.TelegramClient.Tests;
 
 [TestClass]
-public sealed class SearchResultAccumulatorTests
+public sealed class SearchResultBuilderTests
 {
     private static readonly string[] NewestFirstLinks = ["newer", "older"];
     private static readonly string[] TopTwoNewestLinks = ["newest", "newer"];
@@ -9,7 +9,7 @@ public sealed class SearchResultAccumulatorTests
     [TestMethod]
     public void KeepsNewestResultsAndMarksOnlyOverflowAsTruncated()
     {
-        SearchResultAccumulator results = new(2);
+        SearchResultBuilder results = new(2);
         DateTimeOffset now = DateTimeOffset.UtcNow;
 
         results.TryAdd(1, 1, CreateMessage("older", now.AddMinutes(-2)));
@@ -31,7 +31,7 @@ public sealed class SearchResultAccumulatorTests
     [TestMethod]
     public void DuplicateDoesNotCauseTruncation()
     {
-        SearchResultAccumulator results = new(1);
+        SearchResultBuilder results = new(1);
         FoundMessage message = CreateMessage("same", DateTimeOffset.UtcNow);
 
         results.TryAdd(1, 1, message);

@@ -13,7 +13,7 @@ using Sulimov.TelegramMcp.TelegramClient;
 /// <param name="logger">Logger for tool failures.</param>
 [McpServerToolType]
 public sealed partial class TelegramTools(
-    IFolderMessageSearchService searchService,
+    IMessageSearchService searchService,
     ToolsOptions options,
     ILogger<TelegramTools> logger)
 {
@@ -64,7 +64,7 @@ public sealed partial class TelegramTools(
                 return new CallToolResult().WithError("InvalidArguments", string.Join("; ", validationErrors));
             }
 
-            FolderSearchResult result = await searchService.SearchAsync(request!, cancellationToken);
+            FolderSearchResult result = await searchService.SearchInFolderAsync(request!, cancellationToken);
             return result.ToToolResult(logger);
         }
         catch (Exception exception)

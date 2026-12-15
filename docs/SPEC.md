@@ -36,9 +36,9 @@ TelegramMcp.CLI  ──►  TelegramMcp.Tools  ──►  TelegramMcp.TelegramCl
 
 Весь DI реализуется на уровне хоста (`CLI`, позже Web API). `TelegramClient` и `Tools` не знают про `IServiceCollection` и не содержат extension-методов регистрации: это обычные классы с конструкторами, зависимости передаются параметрами.
 
-- `TelegramClient` предоставляет `IAuthorizationService` и `IFolderMessageSearchService` как обычные классы; настройки (`api_id`, `api_hash`, путь к сессии) передаются простым options-объектом/параметрами конструктора. `IFolderMessageSearchService` — `IDisposable` и сам управляет временем жизни клиента Telegram.
+- `TelegramClient` предоставляет `IAuthorizationService` и `IMessageSearchService` как обычные классы; настройки (`api_id`, `api_hash`, путь к сессии) передаются простым options-объектом/параметрами конструктора. `IMessageSearchService` — `IDisposable` и сам управляет временем жизни клиента Telegram.
 - `Tools` предоставляет публичный тип `TelegramTools` (tool) и его зависимости (`ToolsOptions` и т. п.) как обычные классы. Публичные типы `Tools` должны быть пригодны для регистрации хостом без обёрток.
-- `CLI` в `Program.cs` сам регистрирует всё: `IFolderMessageSearchService` как singleton, сервисы `Tools`, `IAuthorizationService` (для `--auth`) и MCP сервер — `AddMcpServer().WithStdioServerTransport().WithTools<TelegramTools>()`. Для Web API хост сделает то же самое с HTTP-транспортом.
+- `CLI` в `Program.cs` сам регистрирует всё: `IMessageSearchService` как singleton, сервисы `Tools`, `IAuthorizationService` (для `--auth`) и MCP сервер — `AddMcpServer().WithStdioServerTransport().WithTools<TelegramTools>()`. Для Web API хост сделает то же самое с HTTP-транспортом.
 
 ### 2.3 Архитектурные границы
 
@@ -140,8 +140,8 @@ TelegramMcp.CLI  ──►  TelegramMcp.Tools  ──►  TelegramMcp.TelegramCl
 
 Единственное состояние — набор результатов одного поиска, нужный для пагинации (следующие страницы выдаются без новых запросов к Telegram). Это не кэш между поисками, а временное хранилище страниц. Поскольку оно хранит результаты взаимодействия с Telegram и нужно, чтобы не повторять запросы, **оно живёт в `TelegramClient`**, а не в `Tools`:
 
-- Хранилище — внутренняя деталь `IFolderMessageSearchService`: потокобезопасный словарь с sliding TTL 15 минут и лимитом 20 наборов.
-- Каждый поиск (`SearchAsync`) создаёт новый набор результатов и возвращает его `SearchId` — непредсказуемый случайный идентификатор (128 бит, например `Guid.NewGuid()` или криптографический random). `GetPageAsync(searchId, offset, pageSize)` находит набор по этому идентификатору, поэтому курсор, выданный агенту (`searchId + offset`), однозначно указывает на «его» поиск; страницы выдаются без обращений к Telegram.
+- Хранилище — внутренняя деталь `IMessageSearchService`: потокобезопасный словарь с sliding TTL 15 минут и лимитом 20 наборов.
+- Каждый поиск (`SearchInFolderAsync`) создаёт новый набор результатов и возвращает его `SearchId` — непредсказуемый случайный идентификатор (128 бит, например `Guid.NewGuid()` или криптографический random). `GetPageAsync(searchId, offset, pageSize)` находит набор по этому идентификатору, поэтому курсор, выданный агенту (`searchId + offset`), однозначно указывает на «его» поиск; страницы выдаются без обращений к Telegram.
 - Параллельные поиски (несколько агентов или несколько вызовов одновременно) независимы: у каждого свой `SearchId` и свой неизменяемый набор результатов, общего изменяемого состояния между ними нет. Словарь потокобезопасен, наборы после создания только читаются, поэтому `GetPageAsync` можно вызывать параллельно. Общий ресурс — один клиент Telegram: ограничение параллелизма запросов (раздел 4, шаг 3) действует **на весь процесс** (общий `SemaphoreSlim`), а не на каждый поиск, чтобы одновременные поиски не умножали нагрузку и не провоцировали `FLOOD_WAIT`.
 - Лимит в 20 наборов общий: при большом числе одновременных поисков самые старые наборы вытесняются, и их курсоры возвращают результат `CursorExpired`.
 - Для этапа Web API: идентификатор поиска нужно дополнительно привязывать к вызывающей стороне (пользователю/сессии MCP), чтобы чужой курсор не открывал результаты другого агента; в stdio-режиме агент один, привязка не нужна. In-memory хранилище корректно только для одного экземпляра сервера. Оно скрыто за внутренним интерфейсом внутри `TelegramClient`, который позже можно заменить на распределённую реализацию, не затрагивая `Tools`.
@@ -214,10 +214,10 @@ TelegramMcp.CLI  ──►  TelegramMcp.Tools  ──►  TelegramMcp.TelegramCl
 `TelegramClient`:
 
 ```csharp
-public interface IFolderMessageSearchService
+public interface IMessageSearchService
 {
     // New search: loads all matches from Telegram, stores the result set and returns the first page.
-    Task<FolderSearchResult> SearchAsync(FolderSearchRequest request, CancellationToken ct);
+    Task<FolderSearchResult> SearchInFolderAsync(FolderSearchRequest request, CancellationToken ct);
 
     // Next pages of an existing search, identified by SearchId; no Telegram requests.
     // Returns CursorExpired if the id is unknown or expired.
@@ -258,8 +258,8 @@ public sealed record FoundMessage(
 ## 10. План реализации
 
 1. Создать `TelegramMcp.Tools` и тестовые проекты `TelegramMcp.TelegramClient.Tests` и `TelegramMcp.Tools.Tests`; настроить ссылки `CLI → Tools → TelegramClient`; обновить `src\TelegramMcp.slnx`.
-2. `TelegramClient`: DTO, простой options-объект, неинтерактивная конфигурация клиента внутри `IFolderMessageSearchService`, построитель и экстрактор ссылок с тестами.
-3. `TelegramClient`: провайдер папок, разворачивание папок, поисковик, хранилище наборов результатов, `IFolderMessageSearchService` (`SearchAsync`, `GetPageAsync`).
+2. `TelegramClient`: DTO, простой options-объект, неинтерактивная конфигурация клиента внутри `IMessageSearchService`, построитель и экстрактор ссылок с тестами.
+3. `TelegramClient`: провайдер папок, разворачивание папок, поисковик, хранилище наборов результатов, `IMessageSearchService` (`SearchInFolderAsync`, `GetPageAsync`).
 4. `Tools`: класс tool'а, валидация, кодирование курсора, усечение текста, маппинг ошибок.
 5. `CLI`: подключение режима сервера (stdio, файловое логирование без вывода в stderr, полное перенаправление лога `WTelegram` в `ILogger`); заменить заглушку «not implemented».
 6. README: запуск в режиме сервера, пример конфигурации MCP-клиента, замечание про один процесс на сессию.

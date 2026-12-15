@@ -28,7 +28,7 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton(telegramOptions);
         services.AddSingleton(toolsOptions);
-        services.AddSingleton<IFolderMessageSearchService, FolderMessageSearchService>();
+        services.AddSingleton<IMessageSearchService, MessageSearchService>();
         return services;
     }
 }
