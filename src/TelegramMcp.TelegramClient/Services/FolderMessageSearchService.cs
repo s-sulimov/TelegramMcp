@@ -104,26 +104,6 @@ public sealed partial class FolderMessageSearchService : IFolderMessageSearchSer
         this.searchSemaphore.Dispose();
     }
 
-    private static string? GetPeerName(Messages_PeerDialogs dialogs, long currentUserId, InputPeer peer)
-    {
-        if (peer is InputPeerUser or InputPeerUserFromMessage or InputPeerSelf)
-        {
-            var userId = peer is InputPeerSelf ? currentUserId : peer.ID;
-            if (dialogs.users.TryGetValue(userId, out User? user))
-            {
-                var name = $"{user.first_name} {user.last_name}".Trim();
-                return string.IsNullOrWhiteSpace(name) ? null : name;
-            }
-        }
-        else if (peer is InputPeerChat or InputPeerChannelFromMessage &&
-                 dialogs.chats.TryGetValue(peer.ID, out ChatBase? chat))
-        {
-            return string.IsNullOrWhiteSpace(chat.Title) ? null : chat.Title;
-        }
-
-        return null;
-    }
-
     /// <summary>Calculates the lower date bound for a Telegram query.</summary>
     /// <param name="from">Inclusive start of the search period.</param>
     /// <returns>The Telegram lower bound.</returns>
@@ -315,228 +295,38 @@ public sealed partial class FolderMessageSearchService : IFolderMessageSearchSer
             cached.MaxTextLength);
     }
 
-    [LoggerMessage(
-        EventName = "TelegramSearchFailed",
-        Level = LogLevel.Warning,
-        Message = "Telegram search failed ({Error}).")]
-    private partial void LogTelegramSearchFailed(string error);
-
-    [LoggerMessage(
-        EventName = "MultipleFoldersFound",
-        Level = LogLevel.Warning,
-        Message = "Multiple Telegram folders have the name '{FolderName}'. Using the first one.")]
-    private partial void LogMultipleFoldersFound(string folderName);
-
-    private string? ConfigureClient(string requestedValue)
+    private static (List<InputPeer> Peers, List<string> Warnings) GetPeers(DialogFilterBase folder)
     {
-        return requestedValue switch
-        {
-            TelegramConstants.ApiIdKey => this.options.ApiId,
-            TelegramConstants.ApiHashKey => this.options.ApiHash.Trim(),
-            TelegramConstants.PhoneNumberKey => this.options.PhoneNumber,
-            TelegramConstants.SessionPathNameKey => this.sessionPathName,
-            TelegramConstants.VerificationCodeKey or
-                TelegramConstants.EmailVerificationCodeKey or
-                TelegramConstants.PasswordKey => string.Empty,
-            _ => null,
-        };
+        IEnumerable<InputPeer> folderPeers = folder.IncludePeers
+            .Concat(folder.PinnedPeers)
+            .DistinctBy(peer => (peer.GetType(), peer.ID));
+        return GetLinkSupportedPeers(folderPeers);
     }
 
-    private async Task<FolderSearchResult> SearchCoreAsync(FolderSearchRequest request, CancellationToken cancellationToken)
+    /// <summary>Selects peers with supported message links.</summary>
+    /// <param name="peers">Peers to inspect.</param>
+    /// <returns>The supported peers and a warning for each skipped peer.</returns>
+    private static (List<InputPeer> Peers, List<string> Warnings) GetLinkSupportedPeers(IEnumerable<InputPeer> peers)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        FolderSearchResult? error = this.ValidateClientSettings();
-        if (error is not null)
+        List<InputPeer> supportedPeers = [];
+        List<string> warnings = [];
+        foreach (InputPeer peer in peers)
         {
-            return error;
-        }
-
-        if (this.Client is null)
-        {
-            return FolderSearchResult.NotAuthorized();
-        }
-
-        await this.Client.ConnectAsync();
-        Messages_DialogFilters requestResult = await this.Client.Messages_GetDialogFilters();
-
-        DialogFilterBase[] tgFolders = [.. requestResult.filters.Where(f => f?.Title?.text?.Trim().Equals(request.FolderTitle.Trim(), StringComparison.OrdinalIgnoreCase) == true)];
-        if (tgFolders.Length == 0)
-        {
-            return FolderSearchResult.FolderNotFound([.. requestResult.filters.Select(f => f?.Title?.text ?? string.Empty).Distinct(StringComparer.Ordinal)]);
-        }
-
-        if (tgFolders.Length > 1)
-        {
-            this.LogMultipleFoldersFound(request.FolderTitle);
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        DialogFilterBase folder = tgFolders.First();
-        (List<InputPeer> peers, var peerWarnings) = await this.GetPeersAsync(folder, cancellationToken);
-        (SearchResultAccumulator found, var searchWarnings) = await this.SearchMessagesAsync(peers, request, cancellationToken);
-        string[] warnings = [.. peerWarnings, .. searchWarnings];
-        return this.CreateSearchResult(request, found, warnings);
-    }
-
-    private FolderSearchResult? ValidateClientSettings()
-    {
-        var apiIdValid = int.TryParse(this.options.ApiId, out var apiId) && apiId > 0;
-        return (File.Exists(this.sessionPathName), apiIdValid, TelegramApiHashHelper.Normalize(this.options.ApiHash)) switch
-        {
-            (false, _, _) => FolderSearchResult.NotAuthorized(),
-            (_, false, _) => FolderSearchResult.InvalidConfiguration("Telegram ApiId must be a positive number."),
-            (_, _, null) => FolderSearchResult.InvalidConfiguration("Telegram ApiHash must contain exactly 32 hexadecimal characters."),
-            _ => null,
-        };
-    }
-
-    private async Task<(List<InputPeer> Peers, string[] Warnings)> GetPeersAsync(
-        DialogFilterBase folder,
-        CancellationToken cancellationToken)
-    {
-        ConcurrentQueue<string> warnings = new();
-        List<InputPeer> peers =
-        [
-            .. folder.IncludePeers
-                .Concat(folder.PinnedPeers)
-                .DistinctBy(peer => (peer.GetType(), peer.ID)),
-        ];
-        await this.RemoveLinkUnsupportedPeersAsync(peers, warnings, cancellationToken);
-        return (peers, [.. warnings]);
-    }
-
-    private async Task<(SearchResultAccumulator Found, string[] Warnings)> SearchMessagesAsync(
-        List<InputPeer> peers,
-        FolderSearchRequest request,
-        CancellationToken cancellationToken)
-    {
-        ConcurrentQueue<string> warnings = new();
-        SearchResultAccumulator found = new(request.MaxMatches);
-        IEnumerable<Task> tasks = peers.Select(peer => this.SearchPeerAsync(
-            peer,
-            request,
-            found,
-            warnings,
-            cancellationToken));
-        await Task.WhenAll(tasks);
-        return (found, [.. warnings]);
-    }
-
-    private FolderSearchResult CreateSearchResult(
-        FolderSearchRequest request,
-        SearchResultAccumulator found,
-        string[] warnings)
-    {
-        var complete = warnings.Length == 0 && !found.Truncated;
-        var searchId = Guid.NewGuid().ToString("N");
-        CachedSearch cached = new(searchId, found.GetOrdered(), warnings, found.Truncated, complete, request.PageSize, request.MaxTextLength);
-        this.Store(searchId, cached);
-        return FolderSearchResult.Success(CreatePage(cached, 0));
-    }
-
-    private async Task RemoveLinkUnsupportedPeersAsync(
-        List<InputPeer> peers,
-        ConcurrentQueue<string> warnings,
-        CancellationToken cancellationToken)
-    {
-        var supportedCount = 0;
-        List<InputPeer> unsupportedPeers = [];
-        for (var index = 0; index < peers.Count; index++)
-        {
-            InputPeer peer = peers[index];
             if (IsLinkSupportedPeer(peer))
             {
-                peers[supportedCount++] = peer;
+                supportedPeers.Add(peer);
             }
             else
             {
-                unsupportedPeers.Add(peer);
+                warnings.Add($"Chat {peer.GetType().Name} {peer.ID} skipped: no supported message link.");
             }
         }
 
-        peers.RemoveRange(supportedCount, peers.Count - supportedCount);
-        if (unsupportedPeers.Count == 0)
-        {
-            return;
-        }
-
-        await this.AddUnsupportedPeerWarningsAsync(unsupportedPeers, warnings, cancellationToken);
+        return (supportedPeers, warnings);
     }
 
-    private async Task AddUnsupportedPeerWarningsAsync(
-        List<InputPeer> unsupportedPeers,
-        ConcurrentQueue<string> warnings,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        Client telegram = this.Client ?? throw new InvalidOperationException("Telegram client is not initialized.");
-        Messages_PeerDialogs dialogs;
-        try
-        {
-            InputDialogPeerBase[] dialogPeers = [.. unsupportedPeers.Select(peer => new InputDialogPeer { peer = peer })];
-            dialogs = await telegram.Messages_GetPeerDialogs(dialogPeers);
-        }
-        catch (Exception exception) when (
-            exception is not RpcException { Code: 401 } and
-                (RpcException or WTException or IOException or SocketException or HttpRequestException or TimeoutException))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var error = GetSafeError(exception);
-            foreach (InputPeer peer in unsupportedPeers)
-            {
-                warnings.Enqueue($"Chat {peer.GetType().Name} {peer.ID} skipped: no supported message link; name lookup failed ({error}).");
-            }
-
-            return;
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        foreach (InputPeer peer in unsupportedPeers)
-        {
-            var name = GetPeerName(dialogs, telegram.UserId, peer);
-            warnings.Enqueue(name is null
-                ? $"Chat {peer.GetType().Name} {peer.ID} skipped: no supported message link; Telegram did not return its name."
-                : $"Chat '{name}' skipped: no supported message link.");
-        }
-    }
-
-    private async Task SearchPeerAsync(
-        InputPeer peer,
-        FolderSearchRequest request,
-        SearchResultAccumulator found,
-        ConcurrentQueue<string> warnings,
-        CancellationToken cancellationToken)
-    {
-        await this.searchSemaphore.WaitAsync(cancellationToken);
-        try
-        {
-            IReadOnlyList<string> queries = request.MatchMode == MatchMode.All
-                ? [request.Keywords.OrderByDescending(k => k.Length).First()]
-                : request.Keywords;
-            foreach (var query in queries)
-            {
-                await this.SearchQueryAsync(
-                    peer,
-                    query,
-                    request,
-                    found,
-                    warnings,
-                    cancellationToken);
-            }
-        }
-        catch (Exception ex)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var error = GetSafeError(ex);
-            warnings.Enqueue($"Chat {peer.GetType().Name} {peer.ID} skipped: Telegram search failed ({error}).");
-        }
-        finally
-        {
-            this.searchSemaphore.Release();
-        }
-    }
-
-    private async Task SearchQueryAsync(
+    private static async Task SearchQueryAsync(
+        Client telegram,
         InputPeer peer,
         string query,
         FolderSearchRequest request,
@@ -544,7 +334,6 @@ public sealed partial class FolderMessageSearchService : IFolderMessageSearchSer
         ConcurrentQueue<string> warnings,
         CancellationToken cancellationToken)
     {
-        Client telegram = this.Client ?? throw new InvalidOperationException("Telegram client is not initialized.");
         var offsetId = 0;
         var queryMatchLimit = Math.Max(1, request.MaxMatches);
         var queryMatchCount = 0;
@@ -591,6 +380,154 @@ public sealed partial class FolderMessageSearchService : IFolderMessageSearchSer
             {
                 return;
             }
+        }
+    }
+
+    [LoggerMessage(
+        EventName = "TelegramSearchFailed",
+        Level = LogLevel.Warning,
+        Message = "Telegram search failed ({Error}).")]
+    private partial void LogTelegramSearchFailed(string error);
+
+    [LoggerMessage(
+        EventName = "MultipleFoldersFound",
+        Level = LogLevel.Warning,
+        Message = "Multiple Telegram folders have the name '{FolderName}'. Using the first one.")]
+    private partial void LogMultipleFoldersFound(string folderName);
+
+    private string? ConfigureClient(string requestedValue)
+    {
+        return requestedValue switch
+        {
+            TelegramConstants.ApiIdKey => this.options.ApiId,
+            TelegramConstants.ApiHashKey => this.options.ApiHash.Trim(),
+            TelegramConstants.PhoneNumberKey => this.options.PhoneNumber,
+            TelegramConstants.SessionPathNameKey => this.sessionPathName,
+            TelegramConstants.VerificationCodeKey or
+                TelegramConstants.EmailVerificationCodeKey or
+                TelegramConstants.PasswordKey => string.Empty,
+            _ => null,
+        };
+    }
+
+    private async Task<FolderSearchResult> SearchCoreAsync(FolderSearchRequest request, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        FolderSearchResult? error = this.ValidateClientSettings();
+        if (error is not null)
+        {
+            return error;
+        }
+
+        Client? telegram = this.Client;
+        if (telegram is null)
+        {
+            return FolderSearchResult.NotAuthorized();
+        }
+
+        await telegram.ConnectAsync();
+        Messages_DialogFilters requestResult = await telegram.Messages_GetDialogFilters();
+
+        DialogFilterBase[] tgFolders = [.. requestResult.filters.Where(f => f?.Title?.text?.Trim().Equals(request.FolderTitle.Trim(), StringComparison.OrdinalIgnoreCase) == true)];
+        if (tgFolders.Length == 0)
+        {
+            return FolderSearchResult.FolderNotFound([.. requestResult.filters.Select(f => f?.Title?.text ?? string.Empty).Distinct(StringComparer.Ordinal)]);
+        }
+
+        if (tgFolders.Length > 1)
+        {
+            this.LogMultipleFoldersFound(request.FolderTitle);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        DialogFilterBase folder = tgFolders.First();
+        (List<InputPeer> peers, List<string> peerWarnings) = GetPeers(folder);
+        (SearchResultAccumulator found, List<string> searchWarnings) = await this.SearchMessagesAsync(telegram, peers, request, cancellationToken);
+        string[] warnings = [.. peerWarnings, .. searchWarnings];
+        return this.CreateSearchResult(request, found, warnings);
+    }
+
+    private FolderSearchResult? ValidateClientSettings()
+    {
+        var apiIdValid = int.TryParse(this.options.ApiId, out var apiId) && apiId > 0;
+        return (File.Exists(this.sessionPathName), apiIdValid, TelegramApiHashHelper.Normalize(this.options.ApiHash)) switch
+        {
+            (false, _, _) => FolderSearchResult.NotAuthorized(),
+            (_, false, _) => FolderSearchResult.InvalidConfiguration("Telegram ApiId must be a positive number."),
+            (_, _, null) => FolderSearchResult.InvalidConfiguration("Telegram ApiHash must contain exactly 32 hexadecimal characters."),
+            _ => null,
+        };
+    }
+
+    private async Task<(SearchResultAccumulator Found, List<string> Warnings)> SearchMessagesAsync(
+        Client telegram,
+        List<InputPeer> peers,
+        FolderSearchRequest request,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        ConcurrentQueue<string> warnings = new();
+        SearchResultAccumulator found = new(request.MaxMatches);
+        IEnumerable<Task> tasks = peers.Select(peer => this.SearchPeerAsync(
+            telegram,
+            peer,
+            request,
+            found,
+            warnings,
+            cancellationToken));
+        await Task.WhenAll(tasks);
+        return (found, [.. warnings]);
+    }
+
+    private FolderSearchResult CreateSearchResult(
+        FolderSearchRequest request,
+        SearchResultAccumulator found,
+        string[] warnings)
+    {
+        var complete = warnings.Length == 0 && !found.Truncated;
+        var searchId = Guid.NewGuid().ToString("N");
+        CachedSearch cached = new(searchId, found.GetOrdered(), warnings, found.Truncated, complete, request.PageSize, request.MaxTextLength);
+        this.Store(searchId, cached);
+        return FolderSearchResult.Success(CreatePage(cached, 0));
+    }
+
+    private async Task SearchPeerAsync(
+        Client telegram,
+        InputPeer peer,
+        FolderSearchRequest request,
+        SearchResultAccumulator found,
+        ConcurrentQueue<string> warnings,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        await this.searchSemaphore.WaitAsync(cancellationToken);
+
+        try
+        {
+            IReadOnlyList<string> queries = request.MatchMode == MatchMode.All
+                ? [request.Keywords.OrderByDescending(k => k.Length).First()]
+                : request.Keywords;
+            foreach (var query in queries)
+            {
+                await SearchQueryAsync(
+                    telegram,
+                    peer,
+                    query,
+                    request,
+                    found,
+                    warnings,
+                    cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            var error = GetSafeError(ex);
+            warnings.Enqueue($"Chat {peer.GetType().Name} {peer.ID} skipped: Telegram search failed ({error}).");
+        }
+        finally
+        {
+            this.searchSemaphore.Release();
         }
     }
 
