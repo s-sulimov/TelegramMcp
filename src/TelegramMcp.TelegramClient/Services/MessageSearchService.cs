@@ -67,12 +67,12 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
         }
         catch (RpcException exception) when (exception.Code == 401)
         {
-            return FolderSearchResult.NotAuthorized();
+            return FolderSearchResult.CreateNotAuthorized();
         }
         catch (Exception exception) when (exception is RpcException or WTException)
         {
             this.LogTelegramSearchFailed(GetSafeError(exception));
-            return FolderSearchResult.TelegramError();
+            return FolderSearchResult.CreateTelegramError();
         }
     }
 
@@ -80,10 +80,10 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
     public Task<FolderSearchResult> GetPageAsync(string searchId, int offset, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        SearchResultSnapshot? cached = this.searchCache.Get(searchId);
-        return Task.FromResult(cached is null
-            ? FolderSearchResult.CursorExpired()
-            : FolderSearchResult.Success(CreatePage(cached, offset)));
+        SearchResultSnapshot? snapshot = this.searchCache.Get(searchId);
+        return Task.FromResult(snapshot is null
+            ? FolderSearchResult.CreateCursorExpired()
+            : FolderSearchResult.CreateSuccess(CreatePage(snapshot, offset)));
     }
 
     /// <inheritdoc/>
@@ -147,21 +147,21 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
             return null;
         }
 
-        Channel? channel = FindChat(response, peer);
+        Channel? channel = FindChannel(response, peer);
         if (channel is null)
         {
             return null;
         }
 
-        var text = message.message ?? string.Empty;
-        var webPageUrl = GetWebPageUrl(message.media);
-        IReadOnlyList<string> extracted = MessageLinkExtractor.Extract(text, message.entities, webPageUrl);
-        if (string.IsNullOrEmpty(text) && extracted.Count == 0)
+        var messageText = message.message ?? string.Empty;
+        var webPageUrl = MessageLinkHelper.GetWebPageUrl(message.media);
+        IReadOnlyList<string> extractedLinks = MessageLinkHelper.ExtractUrls(messageText, message.entities, webPageUrl);
+        if (string.IsNullOrEmpty(messageText) && extractedLinks.Count == 0)
         {
             return null;
         }
 
-        var link = MessageLinkBuilder.Build(
+        var link = MessageLinkHelper.BuildMessageLink(
             GetFirstUsername(channel),
             channel.id,
             message.id,
@@ -172,7 +172,7 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
         }
 
         key = (channel.id, message.id);
-        return new FoundMessage(link, channel.title, dateOffset, text, extracted);
+        return new FoundMessage(link, channel.title, dateOffset, messageText, extractedLinks);
     }
 
     private static bool IsLinkSupportedPeer(InputPeer peer) => peer is InputPeerChannel;
@@ -231,15 +231,16 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
                    (message.message ?? string.Empty).Contains(keyword, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static Channel? FindChat(Messages_MessagesBase response, InputPeer peer)
+    private static Channel? FindChannel(Messages_MessagesBase response, InputPeer peer)
     {
-        return peer is InputPeerChannel channelPeer
-            ? response.UserOrChat(new PeerChannel { channel_id = channelPeer.channel_id }) as Channel
-            : null;
-    }
+        if (peer is not InputPeerChannel channelPeer)
+        {
+            return null;
+        }
 
-    private static string? GetWebPageUrl(MessageMedia? media) =>
-        media is MessageMediaWebPage webPageMedia && webPageMedia.webpage is WebPage page ? page.url : null;
+        PeerChannel channel = new() { channel_id = channelPeer.channel_id };
+        return response.UserOrChat(channel) as Channel;
+    }
 
     private static int? GetTopicId(Message message)
     {
@@ -257,9 +258,9 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
 
     private static string? GetFirstUsername(Channel channel)
     {
-        foreach (var item in channel.ActiveUsernames)
+        foreach (var username in channel.ActiveUsernames)
         {
-            return item;
+            return username;
         }
 
         return channel.username;
@@ -267,25 +268,28 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
 
     private static string GetSafeError(Exception exception)
     {
-        return exception is RpcException rpcException
-            ? rpcException.Code == 420 ? "flood wait" : rpcException.Message
-            : exception.GetType().Name;
+        return exception switch
+        {
+            RpcException { Code: 420 } => "flood wait",
+            RpcException rpcException => rpcException.Message,
+            _ => exception.GetType().Name,
+        };
     }
 
-    private static FolderSearchPage CreatePage(SearchResultSnapshot cached, int offset)
+    private static FolderSearchPage CreatePage(SearchResultSnapshot snapshot, int offset)
     {
         var safeOffset = Math.Max(0, offset);
-        var safeSize = Math.Clamp(cached.PageSize, 1, 100);
-        FoundMessage[] page = [.. cached.Messages.Skip(safeOffset).Take(safeSize)];
+        var safeSize = Math.Clamp(snapshot.PageSize, 1, 100);
+        FoundMessage[] page = [.. snapshot.Messages.Skip(safeOffset).Take(safeSize)];
         return new FolderSearchPage(
-            cached.SearchId,
-            cached.Messages.Count,
+            snapshot.SearchId,
+            snapshot.Messages.Count,
             safeOffset,
             page,
-            cached.Warnings,
-            cached.Truncated,
-            cached.Complete,
-            cached.MaxTextLength);
+            snapshot.Warnings,
+            snapshot.Truncated,
+            snapshot.Complete,
+            snapshot.MaxTextLength);
     }
 
     private static (List<InputPeer> Peers, List<string> Warnings) GetPeers(DialogFilterBase folder)
@@ -418,7 +422,7 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
         Client? telegram = this.Client;
         if (telegram is null)
         {
-            return FolderSearchResult.NotAuthorized();
+            return FolderSearchResult.CreateNotAuthorized();
         }
 
         await telegram.ConnectAsync();
@@ -427,7 +431,7 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
         DialogFilterBase[] tgFolders = [.. requestResult.filters.Where(f => f?.Title?.text?.Trim().Equals(request.FolderTitle.Trim(), StringComparison.OrdinalIgnoreCase) == true)];
         if (tgFolders.Length == 0)
         {
-            return FolderSearchResult.FolderNotFound([.. requestResult.filters.Select(f => f?.Title?.text ?? string.Empty).Distinct(StringComparer.Ordinal)]);
+            return FolderSearchResult.CreateFolderNotFound([.. requestResult.filters.Select(f => f?.Title?.text ?? string.Empty).Distinct(StringComparer.Ordinal)]);
         }
 
         if (tgFolders.Length > 1)
@@ -448,9 +452,9 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
         var apiIdValid = int.TryParse(this.options.ApiId, out var apiId) && apiId > 0;
         return (File.Exists(this.sessionPathName), apiIdValid, TelegramApiHashHelper.Normalize(this.options.ApiHash)) switch
         {
-            (false, _, _) => FolderSearchResult.NotAuthorized(),
-            (_, false, _) => FolderSearchResult.InvalidConfiguration("Telegram ApiId must be a positive number."),
-            (_, _, null) => FolderSearchResult.InvalidConfiguration("Telegram ApiHash must contain exactly 32 hexadecimal characters."),
+            (false, _, _) => FolderSearchResult.CreateNotAuthorized(),
+            (_, false, _) => FolderSearchResult.CreateInvalidConfiguration("Telegram ApiId must be a positive number."),
+            (_, _, null) => FolderSearchResult.CreateInvalidConfiguration("Telegram ApiHash must contain exactly 32 hexadecimal characters."),
             _ => null,
         };
     }
@@ -472,15 +476,12 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
 
         SearchResultBuilder searchResult = new(request.MaxMatches);
         List<string> warnings = [];
-        foreach (SearchResult result in rawResults)
+        foreach (FoundEntry entry in rawResults.SelectMany(searchResult => searchResult.Entries))
         {
-            foreach (FoundEntry entry in result.Entries)
-            {
-                searchResult.TryAdd(entry.PeerId, entry.MessageId, entry.Message);
-            }
-
-            warnings.AddRange(result.Warnings);
+            searchResult.TryAdd(entry.PeerId, entry.MessageId, entry.Message);
         }
+
+        warnings.AddRange(rawResults.SelectMany(searchResult => searchResult.Warnings));
 
         return (searchResult, warnings);
     }
@@ -494,7 +495,7 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
         var searchId = Guid.NewGuid().ToString("N");
         SearchResultSnapshot snapshot = new(searchId, searchResult.GetOrdered(), warnings, searchResult.Truncated, complete, request.PageSize, request.MaxTextLength);
         this.searchCache.Store(snapshot);
-        return FolderSearchResult.Success(CreatePage(snapshot, 0));
+        return FolderSearchResult.CreateSuccess(CreatePage(snapshot, 0));
     }
 
     private async Task<SearchResult> SearchPeerMessagesAsync(
@@ -539,8 +540,6 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
     }
 
     private readonly record struct FoundEntry(long PeerId, int MessageId, FoundMessage Message);
-
-    private sealed record FolderDescriptor(string Title, DialogFilterBase Filter);
 
     private sealed record SearchResult(List<FoundEntry> Entries, List<string> Warnings);
 }

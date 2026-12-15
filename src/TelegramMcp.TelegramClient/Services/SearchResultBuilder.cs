@@ -11,13 +11,13 @@ internal sealed class SearchResultBuilder
 
     /// <summary>Initializes a new instance of the <see cref="SearchResultBuilder"/> class.</summary>
     /// <param name="maxMatches">Maximum number of retained matches.</param>
-    public SearchResultBuilder(int maxMatches)
+    internal SearchResultBuilder(int maxMatches)
     {
         this.maxMatches = Math.Max(1, maxMatches);
     }
 
     /// <summary>Gets a value indicating whether the result limit was reached.</summary>
-    public bool Truncated
+    internal bool Truncated
     {
         get
         {
@@ -32,7 +32,7 @@ internal sealed class SearchResultBuilder
     /// <param name="peerId">Identifier of the message's peer.</param>
     /// <param name="messageId">Identifier of the message.</param>
     /// <param name="message">The matching message.</param>
-    public void TryAdd(long peerId, int messageId, FoundMessage message)
+    internal void TryAdd(long peerId, int messageId, FoundMessage message)
     {
         lock (this.sync)
         {
@@ -61,7 +61,7 @@ internal sealed class SearchResultBuilder
 
     /// <summary>Returns the retained messages in search order.</summary>
     /// <returns>The ordered messages.</returns>
-    public FoundMessage[] GetOrdered()
+    internal FoundMessage[] GetOrdered()
     {
         lock (this.sync)
         {
@@ -85,9 +85,9 @@ internal sealed class SearchResultBuilder
 
     private sealed class EntryComparer : IComparer<Entry>
     {
-        public static EntryComparer Instance { get; } = new();
+        internal static IComparer<Entry> Instance { get; } = new EntryComparer();
 
-        public int Compare(Entry? x, Entry? y)
+        int IComparer<Entry>.Compare(Entry? x, Entry? y)
         {
             if (ReferenceEquals(x, y))
             {

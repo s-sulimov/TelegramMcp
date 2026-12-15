@@ -56,9 +56,9 @@ public sealed partial class TelegramTools(
                 return await this.GetCursorPageAsync(cursor, cancellationToken);
             }
 
-            var size = pageSize ?? options.DefaultPageSize;
+            var effectivePageSize = pageSize ?? options.DefaultPageSize;
             List<string> validationErrors = ValidateArgumentsAndCreateRequest(
-                folder, keywords, matchMode, from, to, size, maxTextLength, options.MaxMatches, out FolderSearchRequest? request);
+                folder, keywords, matchMode, from, to, effectivePageSize, maxTextLength, options.MaxMatches, out FolderSearchRequest? request);
             if (validationErrors.Count > 0)
             {
                 return new CallToolResult().WithError("InvalidArguments", string.Join("; ", validationErrors));

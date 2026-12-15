@@ -16,19 +16,19 @@ internal sealed partial class AuthCommand(
     ILogger<AuthCommand> logger)
 {
     /// <summary>Command-line flag selecting authorization mode.</summary>
-    public const string Flag = "--auth";
+    internal const string Flag = "--auth";
 
     /// <summary>Configuration key for the Telegram application identifier.</summary>
-    public const string ApiIdKey = "Telegram:ApiId";
+    internal const string ApiIdKey = "Telegram:ApiId";
 
     /// <summary>Configuration key for the Telegram application hash.</summary>
-    public const string ApiHashKey = "Telegram:ApiHash";
+    internal const string ApiHashKey = "Telegram:ApiHash";
 
     /// <summary>Configuration key for the account phone number.</summary>
-    public const string PhoneKey = "Telegram:Phone";
+    internal const string PhoneKey = "Telegram:Phone";
 
     /// <summary>Authorization command usage information.</summary>
-    public const string Usage = """
+    internal const string Usage = """
         Usage:
           TelegramMcp.CLI --auth --api-id <id> --api-hash <hash> --phone <+1234567890>
 
@@ -48,7 +48,7 @@ internal sealed partial class AuthCommand(
     /// Command line switches mapped to configuration keys. Environment variables
     /// 'Telegram__ApiId', 'Telegram__ApiHash' and 'Telegram__Phone' are supported as well.
     /// </summary>
-    public static readonly IDictionary<string, string> SwitchMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    internal static readonly IDictionary<string, string> SwitchMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
         ["--api-id"] = ApiIdKey,
         ["--api-hash"] = ApiHashKey,
@@ -63,7 +63,7 @@ internal sealed partial class AuthCommand(
     /// Runs the authorization.
     /// </summary>
     /// <returns>The process exit code.</returns>
-    public async Task<int> ExecuteAsync()
+    internal async Task<int> ExecuteAsync()
     {
         var apiId = configuration[ApiIdKey];
         var apiHash = configuration[ApiHashKey];
@@ -74,14 +74,14 @@ internal sealed partial class AuthCommand(
             return InvalidArgumentsExitCode;
         }
 
-        var result = await authorizationService.AuthorizeAsync(apiId!.Trim(), apiHash!.Trim(), phone!.Trim());
-        if (result.StartsWith("Error:", StringComparison.Ordinal))
+        var authorizationResult = await authorizationService.AuthorizeAsync(apiId!.Trim(), apiHash!.Trim(), phone!.Trim());
+        if (authorizationResult.StartsWith("Error:", StringComparison.Ordinal))
         {
-            LogAuthError(logger, result);
+            LogAuthError(logger, authorizationResult);
             return AuthorizationFailureExitCode;
         }
 
-        LogAuthResult(logger, result);
+        LogAuthResult(logger, authorizationResult);
         return SuccessExitCode;
     }
 

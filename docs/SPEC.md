@@ -236,7 +236,7 @@ public sealed record FoundMessage(
     string Link, string ChatTitle, DateTimeOffset Date, string Text, IReadOnlyList<string> Links);
 ```
 
-Ожидаемые ошибки поиска и пагинации возвращаются в `FolderSearchResult`: статус, страница при успехе и данные ошибки (например, `AvailableFolders`). Внутренние компоненты (за интерфейсами там, где есть ввод-вывод Telegram, чтобы можно было мокать): провайдер папок, резолвер «папка → чаты», поисковик сообщений, хранилище наборов результатов, `MessageLinkBuilder` (чистый), `MessageLinkExtractor` (чистый).
+Ожидаемые ошибки поиска и пагинации возвращаются в `FolderSearchResult`: статус, страница при успехе и данные ошибки (например, `AvailableFolders`). Внутренние компоненты (за интерфейсами там, где есть ввод-вывод Telegram, чтобы можно было мокать): провайдер папок, резолвер «папка → чаты», поисковик сообщений, хранилище наборов результатов, `MessageLinkHelper` (чистый).
 
 `Tools`: класс `TelegramTools` с `[McpServerToolType]` и единственным методом `[McpServerTool(Name = "search_folder_messages")]`; валидация аргументов, формирование и разбор `cursor` (`searchId:offset`), усечение текста по `maxTextLength`, маппинг результатов и ошибок внешних библиотек в ответ MCP; `ToolsOptions` (`MaxMatches`, размер страницы по умолчанию). Состояния и обращений к Telegram в `Tools` нет.
 
@@ -244,8 +244,7 @@ public sealed record FoundMessage(
 
 - Unit-тесты на MSTest. Тестовые проекты называются по имени тестируемого проекта с суффиксом `.Tests`: `TelegramMcp.TelegramClient.Tests`, `TelegramMcp.Tools.Tests` (при необходимости `TelegramMcp.CLI.Tests`); каждый проект тестирует только свой проект. Проекты используют `MSTest.Sdk` и работают в режиме Microsoft.Testing.Platform, в котором тесты собираются в исполняемый файл (`OutputType` = `Exe`). Запуск — `dotnet test` или прямой запуск собранного exe.
   - `TelegramMcp.TelegramClient.Tests`:
-    - `MessageLinkBuilder`: публичные/приватные/форумные чаты, случаи без ссылки.
-    - `MessageLinkExtractor`: entity Url / TextUrl / WebPage, UTF-16 смещения с эмодзи, дедупликация, нормализация.
+    - `MessageLinkHelper`: публичные/приватные/форумные ссылки, случаи без ссылки, entity Url / TextUrl / WebPage, UTF-16 смещения с эмодзи, дедупликация и нормализация.
     - Разворачивание папок: явные и с флагами, исключения.
     - Объединение `any`/`all`, локальная AND-фильтрация, дедупликация.
     - Страницы результатов и истечение `SearchId`; `Complete` при сбое отдельного чата и при достижении `MaxMatches`.

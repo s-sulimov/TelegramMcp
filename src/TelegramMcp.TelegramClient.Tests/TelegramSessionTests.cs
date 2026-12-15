@@ -7,7 +7,7 @@ using WTelegram;
 public sealed class TelegramSessionTests
 {
     [TestMethod]
-    public async Task MissingSessionFailsWithoutCreatingFile()
+    public async Task FailsWithoutCreatingFileWhenSessionIsMissing()
     {
         var path = Path.Combine(Path.GetTempPath(), $"telegram-test-{Guid.NewGuid():N}.session");
         using MessageSearchService service = new(new TelegramClientOptions(), NullLogger<MessageSearchService>.Instance, path);
@@ -20,7 +20,7 @@ public sealed class TelegramSessionTests
     }
 
     [TestMethod]
-    public void DisposeDoesNotCreateClient()
+    public void DoesNotCreateClientOnDispose()
     {
         var path = Path.Combine(Path.GetTempPath(), $"telegram-test-{Guid.NewGuid():N}.session");
         try
@@ -44,7 +44,7 @@ public sealed class TelegramSessionTests
     }
 
     [TestMethod]
-    public async Task SessionWithoutAuthorizedUserFailsBeforeConnecting()
+    public async Task FailsBeforeConnectingWhenSessionHasNoAuthorizedUser()
     {
         var path = Path.Combine(Path.GetTempPath(), $"telegram-test-{Guid.NewGuid():N}.session");
         TelegramClientOptions options = new()
@@ -82,7 +82,7 @@ public sealed class TelegramSessionTests
     }
 
     [TestMethod]
-    public async Task SessionAcceptsApiHashWithSurroundingWhitespace()
+    public async Task AcceptsApiHashWithSurroundingWhitespace()
     {
         var path = Path.Combine(Path.GetTempPath(), $"telegram-test-{Guid.NewGuid():N}.session");
         const string apiHash = "00000000000000000000000000000000";
@@ -123,7 +123,7 @@ public sealed class TelegramSessionTests
     [DataRow("abc")]
     [DataRow("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")]
     [DataRow("0000000000000000 0000000000000000")]
-    public async Task InvalidApiHashDoesNotLockSessionOnRetry(string apiHash)
+    public async Task DoesNotLockSessionOnRetryWithInvalidApiHash(string apiHash)
     {
         var path = Path.Combine(Path.GetTempPath(), $"telegram-test-{Guid.NewGuid():N}.session");
         try
@@ -157,7 +157,7 @@ public sealed class TelegramSessionTests
     [TestMethod]
     [DataRow("0")]
     [DataRow("-1")]
-    public async Task InvalidApiIdReturnsConfigurationError(string apiId)
+    public async Task ReturnsConfigurationErrorForInvalidApiId(string apiId)
     {
         var path = Path.Combine(Path.GetTempPath(), $"telegram-test-{Guid.NewGuid():N}.session");
         try
@@ -189,7 +189,7 @@ public sealed class TelegramSessionTests
     }
 
     [TestMethod]
-    public async Task AuthorizationRejectsInvalidApiHashBeforeOpeningSession()
+    public async Task RejectsInvalidApiHashBeforeOpeningAuthorizationSession()
     {
         AuthorizationService service = new();
 
@@ -199,7 +199,7 @@ public sealed class TelegramSessionTests
     }
 
     [TestMethod]
-    public async Task LockedSessionReportsItIsInUse()
+    public async Task ReportsLockedSessionAsInUse()
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -229,7 +229,7 @@ public sealed class TelegramSessionTests
     }
 
     [TestMethod]
-    public async Task UnknownSearchReturnsExpiredResult()
+    public async Task ReturnsExpiredResultForUnknownSearch()
     {
         using MessageSearchService service = new(
             new TelegramClientOptions(),

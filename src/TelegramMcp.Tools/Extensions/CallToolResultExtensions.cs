@@ -23,11 +23,11 @@ internal static class CallToolResultExtensions
         [
             .. page.Messages.Select(message =>
             {
-                var text = message.Text;
-                var truncated = page.MaxTextLength.HasValue && text.Length > page.MaxTextLength.Value;
+                var messageText = message.Text;
+                var truncated = page.MaxTextLength.HasValue && messageText.Length > page.MaxTextLength.Value;
                 if (truncated)
                 {
-                    text = TruncateText(text.AsSpan(), page.MaxTextLength!.Value).ToString();
+                    messageText = TruncateText(messageText.AsSpan(), page.MaxTextLength!.Value).ToString();
                 }
 
                 return new SearchMessageDto(
@@ -36,7 +36,7 @@ internal static class CallToolResultExtensions
                     message.Date.ToUniversalTime().ToString(
                         "yyyy-MM-dd'T'HH:mm:ss'Z'",
                         CultureInfo.InvariantCulture),
-                    text,
+                    messageText,
                     truncated,
                     message.Links);
             }),
@@ -74,29 +74,31 @@ internal static class CallToolResultExtensions
         return result;
     }
 
-    private static ReadOnlySpan<char> TruncateText(ReadOnlySpan<char> text, int length)
+    private static ReadOnlySpan<char> TruncateText(ReadOnlySpan<char> messageText, int maxLength)
     {
-        if (text.Length <= length)
+        if (messageText.Length <= maxLength)
         {
-            return text;
+            return messageText;
         }
 
-        var index = length;
-        while (index >= 0 && !char.IsWhiteSpace(text[index]))
+        var index = maxLength;
+        while (index >= 0 && !char.IsWhiteSpace(messageText[index]))
         {
             index--;
         }
 
         if (index >= 0)
         {
-            return text[..index].TrimEnd();
+            return messageText[..index].TrimEnd();
         }
 
-        if (length > 0 && char.IsHighSurrogate(text[length - 1]) && char.IsLowSurrogate(text[length]))
+        if (maxLength > 0 &&
+            char.IsHighSurrogate(messageText[maxLength - 1]) &&
+            char.IsLowSurrogate(messageText[maxLength]))
         {
-            length--;
+            maxLength--;
         }
 
-        return text[..length];
+        return messageText[..maxLength];
     }
 }

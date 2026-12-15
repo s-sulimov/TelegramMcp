@@ -29,7 +29,7 @@ public sealed class SearchResultBuilderTests
     }
 
     [TestMethod]
-    public void DuplicateDoesNotCauseTruncation()
+    public void DoesNotMarkDuplicateAsTruncation()
     {
         SearchResultBuilder results = new(1);
         FoundMessage message = CreateMessage("same", DateTimeOffset.UtcNow);
