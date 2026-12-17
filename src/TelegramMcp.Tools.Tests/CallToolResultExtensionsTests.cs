@@ -8,7 +8,7 @@ using Sulimov.TelegramMcp.TelegramClient;
 public sealed class CallToolResultExtensionsTests
 {
     [TestMethod]
-    public void SerializesErrorAsJsonInTextContent()
+    public void WithError_WhenCalled_SerializesErrorAsJsonText()
     {
         // Arrange
         CallToolResult result = new CallToolResult().WithError("InvalidArguments", "Invalid input.");
@@ -24,7 +24,7 @@ public sealed class CallToolResultExtensionsTests
     }
 
     [TestMethod]
-    public void SerializesSearchPageWithMessagesAndNextCursor()
+    public void WithSearchPage_WhenMoreMessagesRemain_SerializesMessagesAndNextCursor()
     {
         // Arrange
         FolderSearchPage page = new(
@@ -50,7 +50,7 @@ public sealed class CallToolResultExtensionsTests
     }
 
     [TestMethod]
-    public void OmitsNullNextCursorWhenSerializingSearchPage()
+    public void WithSearchPage_WhenPageIsLast_OmitsNextCursor()
     {
         // Arrange
         FolderSearchPage page = new(
@@ -73,7 +73,7 @@ public sealed class CallToolResultExtensionsTests
     }
 
     [TestMethod]
-    public void SerializesWarningsAndSkippedChatsSeparately()
+    public void WithSearchPage_WhenWarningsAndSkippedChatsExist_SerializesThemSeparately()
     {
         // Arrange
         FolderSearchPage page = new(
