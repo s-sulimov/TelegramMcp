@@ -1,89 +1,45 @@
 namespace Sulimov.TelegramMcp.TelegramClient;
 
-using System.Collections.Concurrent;
+using Microsoft.Extensions.Caching.Memory;
 
 /// <summary>Stores paged Telegram search results in memory.</summary>
-internal sealed class FolderSearchCache
+internal sealed class FolderSearchCache : IDisposable
 {
     private const int Capacity = 20;
+    private const double EvictionFraction = 0.1;
     private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(15);
 
-    private readonly ConcurrentDictionary<string, CacheEntry> entries = new();
+    private readonly MemoryCache memoryCache = new(new MemoryCacheOptions { SizeLimit = Capacity });
     private readonly Lock sync = new();
 
-    /// <summary>Initializes a new instance of the <see cref="FolderSearchCache"/> class.</summary>
-    internal FolderSearchCache()
-    {
-    }
+    /// <inheritdoc/>
+    public void Dispose() => this.memoryCache.Dispose();
 
     /// <summary>Gets a cached search snapshot.</summary>
     /// <param name="searchId">Search identifier.</param>
     /// <returns>The cached snapshot, or <see langword="null"/> when absent.</returns>
-    internal SearchResultSnapshot? Get(string searchId)
-    {
-        DateTimeOffset now = DateTimeOffset.UtcNow;
-        if (!this.entries.TryGetValue(searchId, out CacheEntry? cacheEntry))
-        {
-            return null;
-        }
-
-        if (cacheEntry.IsExpired(now))
-        {
-            this.entries.TryRemove(new KeyValuePair<string, CacheEntry>(searchId, cacheEntry));
-            return null;
-        }
-
-        cacheEntry.Touch(now);
-        return cacheEntry.Search;
-    }
+    internal SearchResultSnapshot? Get(string searchId) =>
+        this.memoryCache.TryGetValue(searchId, out SearchResultSnapshot? snapshot) ? snapshot : null;
 
     /// <summary>Stores a search snapshot with sliding expiration.</summary>
     /// <param name="cached">Search snapshot to store.</param>
     internal void Store(SearchResultSnapshot cached)
     {
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        MemoryCacheEntryOptions entryOptions = new()
+        {
+            Size = 1,
+            SlidingExpiration = Ttl,
+        };
+
         lock (this.sync)
         {
-            this.RemoveExpired(now);
-            while (this.entries.Count >= Capacity)
+            // MemoryCache rejects new entries once the size limit is reached, so the least recently used ones are evicted first.
+            if (this.memoryCache.Count >= Capacity)
             {
-                KeyValuePair<string, CacheEntry> oldest = this.entries
-                    .MinBy(entry => entry.Value.LastUsedUtc);
-                if (oldest.Key is null)
-                {
-                    break;
-                }
-
-                this.entries.TryRemove(oldest);
+                this.memoryCache.Compact(EvictionFraction);
             }
 
-            this.entries[cached.SearchId] = new CacheEntry(cached, now);
+            this.memoryCache.Set(cached.SearchId, cached, entryOptions);
         }
-    }
-
-    private void RemoveExpired(DateTimeOffset now)
-    {
-        foreach (KeyValuePair<string, CacheEntry> cacheEntry in this.entries)
-        {
-            if (cacheEntry.Value.IsExpired(now))
-            {
-                this.entries.TryRemove(cacheEntry);
-            }
-        }
-    }
-
-    private sealed class CacheEntry(SearchResultSnapshot search, DateTimeOffset createdUtc)
-    {
-        private long lastUsedUtcTicks = createdUtc.UtcTicks;
-
-        internal SearchResultSnapshot Search { get; } = search;
-
-        internal DateTimeOffset LastUsedUtc => new(Interlocked.Read(ref this.lastUsedUtcTicks), TimeSpan.Zero);
-
-        internal bool IsExpired(DateTimeOffset now) => now - this.LastUsedUtc >= Ttl;
-
-        internal void Touch(DateTimeOffset now) => Interlocked.Exchange(
-            ref this.lastUsedUtcTicks,
-            now.UtcTicks);
     }
 }

@@ -96,6 +96,30 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
         }
 
         this.searchSemaphore.Dispose();
+        this.searchCache.Dispose();
+    }
+
+    /// <summary>Selects the newest unique messages up to the result limit.</summary>
+    /// <param name="entries">Matches from all chats and queries, possibly with duplicates.</param>
+    /// <param name="maxMatches">Maximum number of retained matches.</param>
+    /// <returns>The retained messages, newest first, and whether older matches were dropped.</returns>
+    private static (FoundMessage[] Messages, bool Truncated) SelectNewestMessages(
+        IEnumerable<FoundEntry> entries,
+        int maxMatches)
+    {
+        var matchLimit = Math.Max(1, maxMatches);
+        FoundEntry[] uniqueEntries = [.. entries.DistinctBy(entry => (entry.PeerId, entry.MessageId))];
+        FoundMessage[] newestMessages =
+        [
+            .. uniqueEntries
+                .OrderByDescending(entry => entry.Message.Date)
+                .ThenBy(entry => entry.Message.Link, StringComparer.Ordinal)
+                .ThenBy(entry => entry.PeerId)
+                .ThenBy(entry => entry.MessageId)
+                .Take(matchLimit)
+                .Select(entry => entry.Message),
+        ];
+        return (newestMessages, uniqueEntries.Length > matchLimit);
     }
 
     /// <summary>Calculates the lower date bound for a Telegram query.</summary>
@@ -442,9 +466,9 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
         cancellationToken.ThrowIfCancellationRequested();
         DialogFilterBase folder = tgFolders.First();
         (List<InputPeer> peers, List<string> peerWarnings) = GetPeers(folder);
-        (SearchResultBuilder searchResult, List<string> searchWarnings) = await this.SearchMessagesAsync(telegram, peers, request, cancellationToken);
+        (List<FoundEntry> foundEntries, List<string> searchWarnings) = await this.SearchMessagesAsync(telegram, peers, request, cancellationToken);
         string[] warnings = [.. peerWarnings, .. searchWarnings];
-        return this.CreateSearchResult(request, searchResult, warnings);
+        return this.CreateSearchResult(request, foundEntries, warnings);
     }
 
     private FolderSearchResult? ValidateClientSettings()
@@ -459,7 +483,7 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
         };
     }
 
-    private async Task<(SearchResultBuilder SearchResult, List<string> Warnings)> SearchMessagesAsync(
+    private async Task<(List<FoundEntry> Entries, List<string> Warnings)> SearchMessagesAsync(
         Client telegram,
         List<InputPeer> peers,
         FolderSearchRequest request,
@@ -474,26 +498,20 @@ public sealed partial class MessageSearchService : IMessageSearchService, IDispo
             cancellationToken));
         SearchResult[] rawResults = await Task.WhenAll(tasks);
 
-        SearchResultBuilder searchResult = new(request.MaxMatches);
-        List<string> warnings = [];
-        foreach (FoundEntry entry in rawResults.SelectMany(searchResult => searchResult.Entries))
-        {
-            searchResult.TryAdd(entry.PeerId, entry.MessageId, entry.Message);
-        }
-
-        warnings.AddRange(rawResults.SelectMany(searchResult => searchResult.Warnings));
-
-        return (searchResult, warnings);
+        List<FoundEntry> entries = [.. rawResults.SelectMany(peerResult => peerResult.Entries)];
+        List<string> warnings = [.. rawResults.SelectMany(peerResult => peerResult.Warnings)];
+        return (entries, warnings);
     }
 
     private FolderSearchResult CreateSearchResult(
         FolderSearchRequest request,
-        SearchResultBuilder searchResult,
+        List<FoundEntry> foundEntries,
         string[] warnings)
     {
-        var complete = warnings.Length == 0 && !searchResult.Truncated;
+        (FoundMessage[] messages, var truncated) = SelectNewestMessages(foundEntries, request.MaxMatches);
+        var complete = warnings.Length == 0 && !truncated;
         var searchId = Guid.NewGuid().ToString("N");
-        SearchResultSnapshot snapshot = new(searchId, searchResult.GetOrdered(), warnings, searchResult.Truncated, complete, request.PageSize, request.MaxTextLength);
+        SearchResultSnapshot snapshot = new(searchId, messages, warnings, truncated, complete, request.PageSize, request.MaxTextLength);
         this.searchCache.Store(snapshot);
         return FolderSearchResult.CreateSuccess(CreatePage(snapshot, 0));
     }
