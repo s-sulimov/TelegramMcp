@@ -33,6 +33,7 @@ public sealed class CallToolResultExtensionsTests
             0,
             [new FoundMessage("https://t.me/channel/1", "channel", DateTimeOffset.UnixEpoch, "message text", [])],
             [],
+            [],
             false,
             true);
 
@@ -58,6 +59,7 @@ public sealed class CallToolResultExtensionsTests
             0,
             [new FoundMessage("https://t.me/channel/1", "channel", DateTimeOffset.UnixEpoch, "message text", [])],
             [],
+            [],
             false,
             true);
 
@@ -68,5 +70,33 @@ public sealed class CallToolResultExtensionsTests
 
         // Assert
         Assert.IsFalse(document.RootElement.GetProperty("page").TryGetProperty("nextCursor", out _));
+    }
+
+    [TestMethod]
+    public void SerializesWarningsAndSkippedChatsSeparately()
+    {
+        // Arrange
+        FolderSearchPage page = new(
+            "search-id",
+            0,
+            0,
+            [],
+            ["Chat InputPeerChannel 456 skipped: Telegram search failed (flood wait)."],
+            ["InputPeerChat 123"],
+            false,
+            false);
+
+        // Act
+        CallToolResult result = new CallToolResult().WithSearchPage(page);
+        var text = ((TextContentBlock)result.Content.Single()).Text;
+        using var document = JsonDocument.Parse(text);
+
+        // Assert
+        JsonElement warnings = document.RootElement.GetProperty("warnings");
+        JsonElement skippedChats = document.RootElement.GetProperty("skippedChats");
+        Assert.AreEqual(1, warnings.GetArrayLength());
+        StringAssert.Contains(warnings[0].GetString()!, "Telegram search failed");
+        Assert.AreEqual(1, skippedChats.GetArrayLength());
+        Assert.AreEqual("InputPeerChat 123", skippedChats[0].GetString());
     }
 }

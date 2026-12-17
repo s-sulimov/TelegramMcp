@@ -176,6 +176,7 @@ public sealed class TelegramToolsTests
             0,
             [new FoundMessage("https://t.me/channel/1", "channel", DateTimeOffset.UnixEpoch, "text data", [])],
             [],
+            [],
             false,
             true,
             6);
@@ -216,6 +217,7 @@ public sealed class TelegramToolsTests
             1,
             0,
             [new FoundMessage("https://t.me/channel/1", "channel", DateTimeOffset.UnixEpoch, text, [])],
+            [],
             [],
             false,
             true,
@@ -293,6 +295,7 @@ public sealed class TelegramToolsTests
             0,
             [new FoundMessage("https://t.me/channel/1", "channel", DateTimeOffset.UnixEpoch, "text", [])],
             [],
+            [],
             false,
             true);
         SearchServiceMock.SearchInFolderAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
@@ -350,6 +353,7 @@ public sealed class TelegramToolsTests
             total,
             1,
             [new FoundMessage("https://t.me/channel/2", "channel", DateTimeOffset.UnixEpoch, "abcdef", [])],
+            [],
             [],
             false,
             true,

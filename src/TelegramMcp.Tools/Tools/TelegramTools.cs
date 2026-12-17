@@ -37,7 +37,7 @@ public sealed partial class TelegramTools(
         Destructive = false,
         Idempotent = false,
         OpenWorld = true)]
-    [Description("Searches messages in explicitly added or pinned chats of a Telegram folder by keywords within a period. Chats included only by folder rules are not searched. Returns links to messages, their text and links contained in them. Media is not returned. Private dialogs and basic groups are skipped. Telegram server search is word-based; all-mode uses local substring checking.")]
+    [Description("Searches messages in explicitly added or pinned chats of a Telegram folder by keywords within a period. Chats included only by folder rules are not searched. Returns links to messages, their text and links contained in them. Media is not returned. Private dialogs and basic groups are not searched and are listed in skippedChats. Chats whose search failed are listed in warnings. complete is true only if every searched chat succeeded and the result was not truncated by the match limit; skipped chats do not affect it. Telegram server search is word-based; all-mode uses local substring checking.")]
     public async Task<CallToolResult> SearchFolderMessagesAsync(
         [Description("Telegram folder name")] string? folder = null,
         [Description("One to ten keywords or phrases")] string[]? keywords = null,

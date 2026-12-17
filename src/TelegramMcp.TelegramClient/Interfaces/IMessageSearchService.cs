@@ -1,7 +1,7 @@
 namespace Sulimov.TelegramMcp.TelegramClient;
 
 /// <summary>Searches messages in Telegram.</summary>
-public interface IMessageSearchService
+public interface IMessageSearchService : IDisposable
 {
     /// <summary>Starts a new search in telegram folder and returns its first page.</summary>
     /// <param name="request">Search parameters.</param>

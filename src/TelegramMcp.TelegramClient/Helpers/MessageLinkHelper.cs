@@ -40,7 +40,7 @@ internal static class MessageLinkHelper
     internal static IReadOnlyList<string> ExtractUrls(string? messageText, MessageEntity[]? entities, string? webPageUrl = null)
     {
         List<string> links = [];
-        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> seen = new(StringComparer.Ordinal);
 
         if (!string.IsNullOrWhiteSpace(webPageUrl))
         {
@@ -91,8 +91,7 @@ internal static class MessageLinkHelper
         }
 
         var normalizedUrl = url.Trim();
-        if (!Uri.TryCreate(normalizedUrl, UriKind.Absolute, out Uri? absolute) &&
-            !normalizedUrl.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase))
+        if (!Uri.TryCreate(normalizedUrl, UriKind.Absolute, out Uri? absolute))
         {
             normalizedUrl = "https://" + normalizedUrl.TrimStart('/');
             Uri.TryCreate(normalizedUrl, UriKind.Absolute, out absolute);

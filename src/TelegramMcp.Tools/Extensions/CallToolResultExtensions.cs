@@ -47,6 +47,7 @@ internal static class CallToolResultExtensions
             new PageDto(page.Offset, page.Messages.Count, nextCursor),
             messages,
             page.Warnings,
+            page.SkippedChats,
             page.Truncated,
             page.Complete);
 

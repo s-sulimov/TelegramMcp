@@ -76,7 +76,7 @@ TelegramMcp.CLI  ──►  TelegramMcp.Tools  ──►  TelegramMcp.TelegramCl
 ### Шаг 2 — Развернуть папку в список чатов
 
 Чаты берутся только из `include_peers` и `pinned_peers` и дедуплицируются по типу и ID. Динамические правила папки не применяются: чаты, входящие только по правилам, не ищутся. Дополнительный запрос списка диалогов не выполняется.
-- Затем чаты фильтруются по возможности построить публичную ссылку (раздел 5, «Построение ссылки»): остаются только каналы и супергруппы. Личные диалоги и обычные группы пропускаются без дополнительных запросов; для каждого добавляется отдельное предупреждение с типом и ID чата.
+- Затем чаты фильтруются по возможности построить публичную ссылку (раздел 5, «Построение ссылки»): остаются только каналы и супергруппы. Личные диалоги и обычные группы пропускаются без дополнительных запросов; каждый такой чат добавляется в `skippedChats` (раздел 7) в виде типа и ID чата. Пропущенные по этому правилу чаты не являются сбоем и не попадают в `warnings`.
 
 ### Шаг 3 — Поиск по каждому чату: `messages.search` (1+ запрос на чат и ключевое слово)
 
@@ -130,7 +130,7 @@ TelegramMcp.CLI  ──►  TelegramMcp.Tools  ──►  TelegramMcp.TelegramCl
 | Публичный канал/супергруппа (есть `username`) | `https://t.me/{username}/{messageId}` |
 | Приватный канал/супергруппа | `https://t.me/c/{channelId}/{messageId}` (`channelId` — это `Channel.id` из TL-объекта, без префикса `-100`) |
 | Супергруппа с топиками (форум), сообщение в топике | `https://t.me/{username}/{topicId}/{messageId}` или `https://t.me/c/{channelId}/{topicId}/{messageId}`; id топика из `MessageReplyHeader` (`forum_topic`, `reply_to_top_id` / `reply_to_msg_id`) |
-| Личный диалог, обычная группа | **ссылки нет → сообщение пропускается** (отражается в `warnings`) |
+| Личный диалог, обычная группа | **ссылки нет → чат пропускается** (отражается в `skippedChats`) |
 
 Если у канала несколько username, берётся первый активный. Построение ссылки — чистая статическая функция в `TelegramClient` с unit-тестами.
 
@@ -151,7 +151,7 @@ TelegramMcp.CLI  ──►  TelegramMcp.Tools  ──►  TelegramMcp.TelegramCl
 
 ### Tool `search_folder_messages`
 
-Описание (видит агент, на английском): *Searches messages in explicitly added or pinned chats of a Telegram folder by keywords within a period. Chats included only by folder rules are not searched. Returns links to messages, their text and links contained in them. Media is not returned. Private dialogs and basic groups are skipped.*
+Описание (видит агент, на английском): *Searches messages in explicitly added or pinned chats of a Telegram folder by keywords within a period. Chats included only by folder rules are not searched. Returns links to messages, their text and links contained in them. Media is not returned. Private dialogs and basic groups are not searched and are listed in skippedChats. Chats whose search failed are listed in warnings. complete is true only if every searched chat succeeded and the result was not truncated by the match limit; skipped chats do not affect it. Telegram server search is word-based; all-mode uses local substring checking.*
 
 #### Вход
 
@@ -184,7 +184,8 @@ TelegramMcp.CLI  ──►  TelegramMcp.Tools  ──►  TelegramMcp.TelegramCl
       "links": ["https://example.com/a"]
     }
   ],
-  "warnings": ["Chat InputPeerChat 123 skipped: no supported message link.", "Chat InputPeerChannel 456 skipped: Telegram search failed (flood wait)."],
+  "warnings": ["Chat InputPeerChannel 456 skipped: Telegram search failed (flood wait)."],
+  "skippedChats": ["InputPeerChat 123", "InputPeerUser 789"],
   "truncated": false,
   "complete": false
 }
@@ -193,8 +194,10 @@ TelegramMcp.CLI  ──►  TelegramMcp.Tools  ──►  TelegramMcp.TelegramCl
 - Сортировка по `date` по убыванию, при равенстве — по `link`.
 - `totalFound` — число сообщений в сохранённом наборе результатов (до разбиения на страницы).
 - `truncated = true` означает, что достигнут жёсткий лимит `MaxMatches` (по умолчанию 1000) и более старые совпадения не загружены; агенту стоит сузить период.
-- `complete = true`, только если поиск по всем чатам, входящим в область поиска, завершён и результаты не ограничены `MaxMatches`. Иначе `complete = false`: например, если чат пропущен из-за ошибки Telegram/сети или достигнут `MaxMatches`. Поэтому `truncated = true` всегда означает `complete = false`; `complete = false` не обязательно означает `truncated = true`. Чаты, исключённые заданными правилами поиска (например, чаты без поддерживаемой ссылки на сообщение), сами по себе не делают результат неполным.
-- `complete` и относящиеся к поиску `warnings` сохраняются вместе с набором результатов и возвращаются на каждой странице.
+- `warnings` содержит только сбои поиска: чат, поиск по которому не выполнен или прерван из-за ошибки Telegram/сети.
+- `skippedChats` — чаты папки, исключённые правилами поиска без обращения к Telegram (личные диалоги и обычные группы, для которых нельзя построить ссылку на сообщение). Каждый элемент — тип и ID чата (например, `InputPeerChat 123`); названия чатов пока не возвращаются. Пустой массив, если таких чатов нет.
+- `complete = true`, только если поиск по всем чатам, входящим в область поиска, завершён без сбоев и результаты не ограничены `MaxMatches`. Иначе `complete = false`: если есть `warnings` или достигнут `MaxMatches`. Поэтому `truncated = true` всегда означает `complete = false`; `complete = false` не обязательно означает `truncated = true`. Чаты из `skippedChats` не входят в область поиска и не влияют на `complete`.
+- `complete`, `warnings` и `skippedChats` сохраняются вместе с набором результатов и возвращаются на каждой странице.
 - На последней странице `nextCursor` отсутствует. Курсор — `searchId:offset`; результат `CursorExpired` из `TelegramClient` → ошибка `CursorExpired` с просьбой повторить поиск.
 
 #### Ошибки (ошибки tool'а, `isError = true`, короткий понятный текст, без стек-трейсов)
@@ -230,7 +233,7 @@ public sealed record FolderSearchRequest(
 
 public sealed record FolderSearchPage(
     string SearchId, int TotalFound, int Offset, IReadOnlyList<FoundMessage> Messages,
-    IReadOnlyList<string> Warnings, bool Truncated, bool Complete);
+    IReadOnlyList<string> Warnings, IReadOnlyList<string> SkippedChats, bool Truncated, bool Complete);
 
 public sealed record FoundMessage(
     string Link, string ChatTitle, DateTimeOffset Date, string Text, IReadOnlyList<string> Links);
@@ -247,7 +250,7 @@ public sealed record FoundMessage(
     - `MessageLinkHelper`: публичные/приватные/форумные ссылки, случаи без ссылки, entity Url / TextUrl / WebPage, UTF-16 смещения с эмодзи, дедупликация и нормализация.
     - Разворачивание папок: явные и с флагами, исключения.
     - Объединение `any`/`all`, локальная AND-фильтрация, дедупликация.
-    - Страницы результатов и истечение `SearchId`; `Complete` при сбое отдельного чата и при достижении `MaxMatches`.
+    - Страницы результатов и истечение `SearchId`; `Complete` при сбое отдельного чата и при достижении `MaxMatches`; пропущенные по правилам чаты попадают в `SkippedChats` и не влияют на `Complete`.
   - `TelegramMcp.Tools.Tests`:
     - Цикл курсора и усечение текста.
     - Валидация аргументов и маппинг ошибок.

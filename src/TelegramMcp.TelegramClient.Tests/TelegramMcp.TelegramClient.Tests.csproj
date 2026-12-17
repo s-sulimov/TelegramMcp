@@ -8,4 +8,8 @@
     <ProjectReference Include="..\TelegramMcp.TelegramClient\TelegramMcp.TelegramClient.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+
 </Project>

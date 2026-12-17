@@ -6,7 +6,7 @@ public sealed class TelegramApiHashHelperTests
     private const string ValidApiHash = "0123456789abcdef0123456789ABCDEF";
 
     [TestMethod]
-    public void NormalizeReturnsTrimmedValidHash()
+    public void Normalize_WhenHashIsValidWithSurroundingWhitespace_ReturnsTrimmedHash()
     {
         var normalized = TelegramApiHashHelper.Normalize($" \t{ValidApiHash}\r\n");
 
@@ -19,7 +19,7 @@ public sealed class TelegramApiHashHelperTests
     [DataRow("abc")]
     [DataRow("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")]
     [DataRow("0000000000000000000000000000000 ")]
-    public void NormalizeRejectsInvalidHash(string? apiHash)
+    public void Normalize_WhenHashIsInvalid_ReturnsNull(string? apiHash)
     {
         var normalized = TelegramApiHashHelper.Normalize(apiHash);
 
