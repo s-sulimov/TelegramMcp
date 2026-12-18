@@ -2,8 +2,8 @@ namespace Sulimov.TelegramMcp.TelegramClient;
 
 using TL;
 
-/// <summary>Telegram client wrapper to mock Telegram calls in tests.</summary>
-internal interface ITelegramClientWrapper : IDisposable
+/// <summary>Telegram client calls used by the folder message search.</summary>
+public interface ITelegramClientWrapper : IDisposable
 {
     /// <summary>Checks the session file and the Telegram application settings.</summary>
     /// <returns>The found problem and its safe description, or <see cref="TelegramSettingsError.None"/>.</returns>

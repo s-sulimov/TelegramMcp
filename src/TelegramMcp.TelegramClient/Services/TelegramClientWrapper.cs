@@ -4,7 +4,7 @@ using TL;
 using WTelegram;
 
 /// <summary>Telegram client calls made through WTelegramClient.</summary>
-internal sealed class TelegramClientWrapper : ITelegramClientWrapper
+public sealed class TelegramClientWrapper : ITelegramClientWrapper
 {
     private const string NotAuthorizedMessage = "The Telegram client is not authorized.";
 
@@ -15,11 +15,11 @@ internal sealed class TelegramClientWrapper : ITelegramClientWrapper
 
     /// <summary>Initializes a new instance of the <see cref="TelegramClientWrapper"/> class.</summary>
     /// <param name="options">Telegram client settings.</param>
-    /// <param name="sessionPathName">Telegram session file path.</param>
-    internal TelegramClientWrapper(TelegramClientOptions options, string sessionPathName)
+    /// <param name="sessionPathName">Telegram session file path; defaults to the session file next to the application.</param>
+    public TelegramClientWrapper(TelegramClientOptions options, string? sessionPathName = null)
     {
         this.options = options;
-        this.sessionPathName = sessionPathName;
+        this.sessionPathName = TelegramSessionPathHelper.Resolve(sessionPathName);
     }
 
     private Client? Client
@@ -99,6 +99,11 @@ internal sealed class TelegramClientWrapper : ITelegramClientWrapper
     {
         lock (this.clientLock)
         {
+            if (this.disposed)
+            {
+                return;
+            }
+
             this.disposed = true;
             this.Client?.Dispose();
         }

@@ -28,7 +28,18 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton(telegramOptions);
         services.AddSingleton(toolsOptions);
+        services.AddSingleton<ITelegramClientWrapper, TelegramClientWrapper>();
         services.AddSingleton<IMessageSearchService, MessageSearchService>();
+        return services;
+    }
+
+    /// <summary>Registers dependencies for the Telegram account authorization.</summary>
+    /// <param name="services">Collection that receives the registrations.</param>
+    /// <returns>The updated service collection.</returns>
+    public static IServiceCollection AddTelegramAuthorization(this IServiceCollection services)
+    {
+        services.AddSingleton<ITelegramAuthorizationClientWrapper, TelegramAuthorizationClientWrapper>();
+        services.AddTransient<IAuthorizationService, AuthorizationService>();
         return services;
     }
 }

@@ -463,6 +463,20 @@ public sealed class MessageSearchServiceTests
     }
 
     [TestMethod]
+    public async Task SearchInFolderAsync_WhenSessionFileIsLocked_PropagatesIOException()
+    {
+        // Arrange
+        ITelegramClientWrapper telegramClient = CreateTelegramClient(CreateFolder(FolderTitle));
+        telegramClient.IsAuthorized().Returns(_ => throw new IOException("The session file is in use."));
+        using MessageSearchService service = CreateService(telegramClient);
+
+        // Act & Assert
+        await Assert.ThrowsExactlyAsync<IOException>(
+            () => service.SearchInFolderAsync(CreateRequest(SingleKeyword), CancellationToken.None));
+        await telegramClient.DidNotReceive().ConnectAsync();
+    }
+
+    [TestMethod]
     public async Task SearchInFolderAsync_WhenConnectReturnsUnauthorized_ReturnsNotAuthorized()
     {
         // Arrange

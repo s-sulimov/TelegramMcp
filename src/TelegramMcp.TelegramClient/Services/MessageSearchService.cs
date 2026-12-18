@@ -18,25 +18,8 @@ public sealed partial class MessageSearchService : IMessageSearchService
     /// <summary>Initializes a new instance of the <see cref="MessageSearchService"/> class.</summary>
     /// <param name="options">Telegram client and search settings.</param>
     /// <param name="logger">Logger for Telegram search warnings and failures.</param>
-    /// <param name="sessionPathName">Optional Telegram session file path.</param>
+    /// <param name="telegramClient">Telegram client wrapper used for all Telegram calls.</param>
     public MessageSearchService(
-        TelegramClientOptions options,
-        ILogger<MessageSearchService> logger,
-        string? sessionPathName = null)
-        : this(
-            options,
-            logger,
-            new TelegramClientWrapper(
-                options,
-                sessionPathName ?? Path.Combine(AppContext.BaseDirectory, TelegramConstants.SessionFileName)))
-    {
-    }
-
-    /// <summary>Initializes a new instance of the <see cref="MessageSearchService"/> class with a Telegram client wrapper.</summary>
-    /// <param name="options">Telegram client and search settings.</param>
-    /// <param name="logger">Logger for Telegram search warnings and failures.</param>
-    /// <param name="telegramClient">Telegram client wrapper owned by this instance.</param>
-    internal MessageSearchService(
         TelegramClientOptions options,
         ILogger<MessageSearchService> logger,
         ITelegramClientWrapper telegramClient)

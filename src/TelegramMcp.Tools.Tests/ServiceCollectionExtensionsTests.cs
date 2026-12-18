@@ -68,6 +68,21 @@ public sealed class ServiceCollectionExtensionsTests
     }
 
     [TestMethod]
+    public void AddTelegramMcpTools_WhenCalled_RegistersTelegramClientWrapperAsSingleton()
+    {
+        // Arrange
+        ServiceCollection services = new();
+
+        // Act
+        services.AddTelegramMcpTools(new TelegramMcpToolsOptions());
+
+        // Assert
+        ServiceDescriptor descriptor = services.Single(service => service.ServiceType == typeof(ITelegramClientWrapper));
+        Assert.AreEqual(ServiceLifetime.Singleton, descriptor.Lifetime);
+        Assert.AreEqual(typeof(TelegramClientWrapper), descriptor.ImplementationType);
+    }
+
+    [TestMethod]
     public void AddTelegramMcpTools_WhenCalled_RegistersMessageSearchServiceAsSingleton()
     {
         // Arrange
@@ -81,6 +96,37 @@ public sealed class ServiceCollectionExtensionsTests
         Assert.AreSame(services, result);
         Assert.AreEqual(ServiceLifetime.Singleton, descriptor.Lifetime);
         Assert.AreEqual(typeof(MessageSearchService), descriptor.ImplementationType);
+    }
+
+    [TestMethod]
+    public void AddTelegramAuthorization_WhenCalled_RegistersAuthorizationWrapperAsSingleton()
+    {
+        // Arrange
+        ServiceCollection services = new();
+
+        // Act
+        IServiceCollection result = services.AddTelegramAuthorization();
+
+        // Assert
+        ServiceDescriptor descriptor = services.Single(service => service.ServiceType == typeof(ITelegramAuthorizationClientWrapper));
+        Assert.AreSame(services, result);
+        Assert.AreEqual(ServiceLifetime.Singleton, descriptor.Lifetime);
+        Assert.AreEqual(typeof(TelegramAuthorizationClientWrapper), descriptor.ImplementationType);
+    }
+
+    [TestMethod]
+    public void AddTelegramAuthorization_WhenCalled_RegistersAuthorizationServiceAsTransient()
+    {
+        // Arrange
+        ServiceCollection services = new();
+
+        // Act
+        services.AddTelegramAuthorization();
+
+        // Assert
+        ServiceDescriptor descriptor = services.Single(service => service.ServiceType == typeof(IAuthorizationService));
+        Assert.AreEqual(ServiceLifetime.Transient, descriptor.Lifetime);
+        Assert.AreEqual(typeof(AuthorizationService), descriptor.ImplementationType);
     }
 
     private static object GetSingletonInstance(ServiceCollection services, Type serviceType)

@@ -1,7 +1,7 @@
 namespace Sulimov.TelegramMcp.TelegramClient;
 
 /// <summary>Problem found in the Telegram client settings.</summary>
-internal enum TelegramSettingsError
+public enum TelegramSettingsError
 {
     /// <summary>The settings are valid.</summary>
     None,

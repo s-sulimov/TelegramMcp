@@ -8,7 +8,6 @@ using Microsoft.Extensions.Logging;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
-using Sulimov.TelegramMcp.TelegramClient;
 using Sulimov.TelegramMcp.Tools;
 
 /// <summary>Entry point for the Telegram MCP server and authorization command.</summary>
@@ -57,7 +56,7 @@ internal static partial class Program
     private static void ConfigureAuthorization(HostApplicationBuilder builder)
     {
         builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
-        builder.Services.AddTransient<IAuthorizationService, AuthorizationService>();
+        builder.Services.AddTelegramAuthorization();
         builder.Services.AddTransient<AuthCommand>();
         builder.Logging.AddFilter(WTelegramLogCategory, LogLevel.Warning);
     }
