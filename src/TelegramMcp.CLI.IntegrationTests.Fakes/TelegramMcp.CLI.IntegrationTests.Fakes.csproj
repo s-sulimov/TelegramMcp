@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Sulimov.TelegramMcp.CLI.IntegrationTests.Fakes</RootNamespace>
+    <AssemblyName>TelegramMcp.CLI.IntegrationTests.Fakes</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+
+</Project>

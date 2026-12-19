@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol.Protocol;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -14,6 +15,7 @@ using Sulimov.TelegramMcp.Tools;
 internal static partial class Program
 {
     private const string WTelegramLogCategory = "WTelegram";
+    private const string McpLogCategory = "ModelContextProtocol";
 
     private static async Task<int> Main(string[] args)
     {
@@ -49,6 +51,7 @@ internal static partial class Program
             return await host.Services.GetRequiredService<AuthCommand>().ExecuteAsync();
         }
 
+        StopOnClientDisconnect(host.Services);
         await host.RunAsync();
         return 0;
     }
@@ -67,7 +70,8 @@ internal static partial class Program
         builder.Services.AddTelegramMcpTools(CreateTelegramMcpToolsOptions(builder.Configuration));
         builder.Services.AddMcpServer()
             .WithStdioServerTransport()
-            .WithTools<TelegramTools>();
+            .WithTools<TelegramTools>()
+            .WithRequestFilters(filters => filters.AddCallToolFilter(ToolArgumentTypeFilter.Apply));
     }
 
     private static void ConfigureFileLogging(HostApplicationBuilder builder)
@@ -89,6 +93,7 @@ internal static partial class Program
         Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Is(minimumLevel)
             .Enrich.With<EventNameEnricher>()
+            .Filter.ByExcluding(IsCanceledMcpRequest)
             .WriteTo.File(
                 logPath,
                 outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {EventName:l} {Message:lj}{NewLine}{Exception}",
@@ -99,6 +104,16 @@ internal static partial class Program
             .CreateLogger();
         builder.Logging.AddSerilog(Log.Logger, dispose: true);
     }
+
+    /// <summary>
+    /// Detects the record in which the MCP library reports a canceled request as a failed one with a stack trace.
+    /// The tool writes its own record about the cancellation.
+    /// </summary>
+    private static bool IsCanceledMcpRequest(LogEvent logEvent) =>
+        logEvent.Exception is OperationCanceledException &&
+        logEvent.Properties.TryGetValue(Constants.SourceContextPropertyName, out LogEventPropertyValue? sourceContext) &&
+        sourceContext is ScalarValue { Value: string category } &&
+        category.StartsWith(McpLogCategory, StringComparison.Ordinal);
 
     private static TelegramMcpToolsOptions CreateTelegramMcpToolsOptions(ConfigurationManager configuration)
     {
@@ -115,6 +130,16 @@ internal static partial class Program
             DefaultPageSize = configuredPageSize is >= 1 and <= 100 ? configuredPageSize : 20,
             MaxMatches = configuredMaxMatches > 0 ? configuredMaxMatches : 1000,
         };
+    }
+
+    /// <summary>
+    /// Stops the server as soon as the client closes stdin. The MCP library itself stops it only after the running tool calls complete.
+    /// </summary>
+    private static void StopOnClientDisconnect(IServiceProvider services)
+    {
+        ITransport transport = services.GetRequiredService<ITransport>();
+        IHostApplicationLifetime lifetime = services.GetRequiredService<IHostApplicationLifetime>();
+        _ = transport.MessageReader.Completion.ContinueWith(_ => lifetime.StopApplication(), TaskScheduler.Default);
     }
 
     private static void ConfigureWTelegramLogging(IServiceProvider services)

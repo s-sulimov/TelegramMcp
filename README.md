@@ -31,13 +31,20 @@ TelegramMcp --auth --api-id <api_id> --api-hash <api_hash> --phone +12025550156
 The values can also be provided via the environment variables `Telegram__ApiId`, `Telegram__ApiHash`
 and `Telegram__Phone`.
 
-For local development, copy `src\TelegramMcp.CLI\appsettings.json` to
-`src\TelegramMcp.CLI\appsettings.Development.json` and fill in the values.
-The `dotnet run` launch profile selects the Development environment automatically. The local
-file is ignored by Git, copied to the Debug build output only, and not included when publishing. The tracked
-`appsettings.json` contains empty defaults; never put credentials there. Environment variables
-and command-line arguments override the JSON configuration. Running the executable directly
-does not use the launch profile; it uses the Production environment unless configured otherwise.
+The values can also be stored in a JSON file. Which file to use depends on where you run the utility:
+
+- **In the repository**, copy `src\TelegramMcp.CLI\appsettings.json` to
+  `src\TelegramMcp.CLI\appsettings.Development.json` and fill in the values there. This file is ignored
+  by Git, copied to the Debug build output only, and not included when publishing. Never put credentials
+  in the repository's `appsettings.json`: it is tracked by Git and must keep its empty defaults.
+- **In a separate folder outside the repository**, for example with a published build, you can fill in
+  the values directly in the `appsettings.json` next to the executable.
+
+`appsettings.Development.json` is read only in the Development environment. The `dotnet run` launch profile
+selects it automatically. Running the executable directly does not use the launch profile; it uses
+the Production environment unless configured otherwise.
+
+Command-line arguments override environment variables, and both override the JSON configuration.
 
 Then:
 

@@ -36,6 +36,10 @@ public sealed class FolderSearchResult
     /// <returns>An unauthorized result.</returns>
     public static FolderSearchResult CreateNotAuthorized() => new(FolderSearchStatus.NotAuthorized);
 
+    /// <summary>Creates a result for a session file that cannot be opened.</summary>
+    /// <returns>A session-unavailable result.</returns>
+    public static FolderSearchResult CreateSessionUnavailable() => new(FolderSearchStatus.SessionUnavailable);
+
     /// <summary>Creates a folder-not-found result.</summary>
     /// <param name="availableFolders">The available folder names.</param>
     /// <returns>A folder-not-found result.</returns>
@@ -45,6 +49,10 @@ public sealed class FolderSearchResult
     /// <summary>Creates an expired-cursor result.</summary>
     /// <returns>An expired-cursor result.</returns>
     public static FolderSearchResult CreateCursorExpired() => new(FolderSearchStatus.CursorExpired);
+
+    /// <summary>Creates a result for a page that starts after the last found message.</summary>
+    /// <returns>A cursor-out-of-range result.</returns>
+    public static FolderSearchResult CreateCursorOutOfRange() => new(FolderSearchStatus.CursorOutOfRange);
 
     /// <summary>Creates an invalid-configuration result with a safe description.</summary>
     /// <param name="details">A safe description of the configuration error.</param>

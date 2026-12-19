@@ -17,7 +17,7 @@
     <!--Need to use IDE0005 code style analyzer. See https://github.com/dotnet/roslyn/issues/41640 -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
 
-    <NoWarn Condition="$([System.String]::Copy('$(MSBuildProjectName)').EndsWith('.Tests'))">$(NoWarn);CS1591;SA1600;CA1707</NoWarn>
+    <NoWarn Condition="$([System.String]::Copy('$(MSBuildProjectName)').EndsWith('Tests'))">$(NoWarn);CS1591;SA1600;CA1707</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

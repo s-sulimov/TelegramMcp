@@ -205,10 +205,13 @@ TelegramMcp.CLI  ──►  TelegramMcp.Tools  ──►  TelegramMcp.TelegramCl
 | Код | Когда |
 |---|---|
 | `NotAuthorized` | Нет валидной сессии. Сообщение: сначала выполните `TelegramMcp --auth ...`. |
+| `SessionUnavailable` | Файл сессии не удалось открыть: скорее всего, он занят другим процессом. Сообщение: остановите другие процессы TelegramMcp и повторите поиск. В лог пишется предупреждение с исходной ошибкой. Коды ошибок ОС не анализируются, чтобы поведение не зависело от платформы. |
 | `FolderNotFound` | Содержит список доступных названий папок. |
-| `InvalidArguments` | Ошибка валидации. |
-| `CursorExpired` | Неизвестный/истёкший курсор. |
-| `TelegramError` | Сбой Telegram/сети, который не позволяет сформировать осмысленный результат (очищенное сообщение). Сбой отдельного чата не завершает весь вызов ошибкой: чат пропускается, в `warnings` добавляется причина, а ответ возвращается с `complete = false`. |
+| `InvalidArguments` | Ошибка валидации, в том числе неверный JSON-тип аргумента; в сообщении названы неверные аргументы. |
+| `CursorExpired` | Неизвестный/истёкший курсор или курсор, указывающий за конец результатов; причина названа в сообщении. |
+| `TelegramError` | Сбой Telegram/сети, который не позволяет сформировать осмысленный результат (очищенное сообщение). Сбой отдельного чата не завершает весь вызов ошибкой: чат пропускается, причина добавляется в `warnings` и пишется в лог, а ответ возвращается с `complete = false`. После первой ошибки остальные ключевые слова в этом чате не ищутся. Если сбоем закончился поиск во всех чатах и ничего не найдено, возвращается `TelegramError`. |
+
+Отмена запроса клиентом или его отключение (закрытие stdin) прерывает поиск: уже отправленные запросы к Telegram завершаются, новые не начинаются. В лог пишется отмена, а не сбой.
 
 Секреты (`api_id`, `api_hash`, телефон, содержимое сессии) не должны попадать ни в ответы tool'а, ни в логи.
 
@@ -223,7 +226,7 @@ public interface IMessageSearchService
     Task<FolderSearchResult> SearchInFolderAsync(FolderSearchRequest request, CancellationToken ct);
 
     // Next pages of an existing search, identified by SearchId; no Telegram requests.
-    // Returns CursorExpired if the id is unknown or expired.
+    // Returns CursorExpired if the id is unknown or expired, CursorOutOfRange if the offset is past the last message.
     Task<FolderSearchResult> GetPageAsync(string searchId, int offset, int pageSize, CancellationToken ct);
 }
 

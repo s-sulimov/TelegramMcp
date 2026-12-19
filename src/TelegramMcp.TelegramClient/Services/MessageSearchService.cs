@@ -53,8 +53,15 @@ public sealed partial class MessageSearchService : IMessageSearchService
     {
         cancellationToken.ThrowIfCancellationRequested();
         SearchResultSnapshot? snapshot = this.searchCache.Get(searchId);
-        return Task.FromResult(snapshot is null
-            ? FolderSearchResult.CreateCursorExpired()
+        if (snapshot is null)
+        {
+            return Task.FromResult(FolderSearchResult.CreateCursorExpired());
+        }
+
+        // The first page exists even if nothing was found.
+        var isOutOfRange = offset > 0 && offset >= snapshot.Messages.Count;
+        return Task.FromResult(isOutOfRange
+            ? FolderSearchResult.CreateCursorOutOfRange()
             : FolderSearchResult.CreateSuccess(CreatePage(snapshot, offset)));
     }
 
@@ -189,12 +196,14 @@ public sealed partial class MessageSearchService : IMessageSearchService
             return (response, null);
         }
         catch (Exception exception) when (
-            exception is not RpcException { Code: 401 } and
-                (RpcException or WTException or IOException or SocketException or HttpRequestException or TimeoutException))
+            exception is not RpcException { Code: 401 } && (exception is RpcException or WTException || IsNetworkFailure(exception)))
         {
             return (null, CreateChatSearchFailedWarning(peer, exception));
         }
     }
+
+    private static bool IsNetworkFailure(Exception exception) =>
+        exception is IOException or SocketException or HttpRequestException or TimeoutException;
 
     private static int GetNextOffset(Messages_MessagesBase response, int currentOffsetId)
     {
@@ -369,6 +378,18 @@ public sealed partial class MessageSearchService : IMessageSearchService
     private partial void LogTelegramSearchFailed(string error);
 
     [LoggerMessage(
+        EventName = "SessionFileUnavailable",
+        Level = LogLevel.Warning,
+        Message = "The Telegram session file cannot be opened, most likely because another process uses it.")]
+    private partial void LogSessionFileUnavailable(Exception exception);
+
+    [LoggerMessage(
+        EventName = "ChatSearchFailed",
+        Level = LogLevel.Warning,
+        Message = "{Warning}")]
+    private partial void LogChatSearchFailed(string warning);
+
+    [LoggerMessage(
         EventName = "MultipleFoldersFound",
         Level = LogLevel.Warning,
         Message = "Multiple Telegram folders have the name '{FolderName}'. Using the first one.")]
@@ -388,13 +409,25 @@ public sealed partial class MessageSearchService : IMessageSearchService
             return FolderSearchResult.CreateInvalidConfiguration(settingsErrorDescription ?? string.Empty);
         }
 
-        if (!this.telegramClient.IsAuthorized())
+        try
         {
-            return FolderSearchResult.CreateNotAuthorized();
+            if (!this.telegramClient.IsAuthorized())
+            {
+                return FolderSearchResult.CreateNotAuthorized();
+            }
+        }
+        catch (IOException exception)
+        {
+            // The check opens the session file. The reason of the failure has different codes on different operating systems.
+            this.LogSessionFileUnavailable(exception);
+            return FolderSearchResult.CreateSessionUnavailable();
         }
 
-        await this.telegramClient.ConnectAsync();
-        Messages_DialogFilters requestResult = await this.telegramClient.GetDialogFiltersAsync();
+        Messages_DialogFilters? requestResult = await this.TryGetFoldersAsync();
+        if (requestResult is null)
+        {
+            return FolderSearchResult.CreateTelegramError();
+        }
 
         DialogFilterBase[] tgFolders = [.. requestResult.filters.Where(f => f?.Title?.text?.Trim().Equals(request.FolderTitle.Trim(), StringComparison.OrdinalIgnoreCase) == true)];
         if (tgFolders.Length == 0)
@@ -416,7 +449,28 @@ public sealed partial class MessageSearchService : IMessageSearchService
         DialogFilterBase folder = tgFolders.First();
         (List<InputPeer> peers, List<string> skippedChats) = GetPeers(folder);
         (List<FoundEntry> foundEntries, List<string> searchWarnings) = await this.SearchMessagesAsync(this.telegramClient, peers, request, cancellationToken);
-        return this.CreateSearchResult(request, foundEntries, searchWarnings, skippedChats);
+
+        // Each failed chat has exactly one warning. An empty page would look like a search that found nothing.
+        var isEveryChatFailed = peers.Count > 0 && searchWarnings.Count == peers.Count;
+        return isEveryChatFailed && foundEntries.Count == 0
+            ? FolderSearchResult.CreateTelegramError()
+            : this.CreateSearchResult(request, foundEntries, searchWarnings, skippedChats);
+    }
+
+    /// <summary>Connects to Telegram and requests the folders.</summary>
+    /// <returns>The folders, or <see langword="null"/> if the network failed.</returns>
+    private async Task<Messages_DialogFilters?> TryGetFoldersAsync()
+    {
+        try
+        {
+            await this.telegramClient.ConnectAsync();
+            return await this.telegramClient.GetDialogFiltersAsync();
+        }
+        catch (Exception exception) when (IsNetworkFailure(exception))
+        {
+            this.LogTelegramSearchFailed(GetSafeError(exception));
+            return null;
+        }
     }
 
     private async Task<(List<FoundEntry> Entries, List<string> Warnings)> SearchMessagesAsync(
@@ -479,6 +533,11 @@ public sealed partial class MessageSearchService : IMessageSearchService
                     cancellationToken);
                 entries.AddRange(queryResult.Entries);
                 warnings.AddRange(queryResult.Warnings);
+                if (warnings.Count > 0)
+                {
+                    // The other keywords would most likely fail too, and a flood wait would only get longer.
+                    break;
+                }
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not RpcException { Code: 401 })
@@ -488,6 +547,11 @@ public sealed partial class MessageSearchService : IMessageSearchService
         finally
         {
             this.searchSemaphore.Release();
+        }
+
+        foreach (var warning in warnings)
+        {
+            this.LogChatSearchFailed(warning);
         }
 
         return new SearchResult(entries, warnings);

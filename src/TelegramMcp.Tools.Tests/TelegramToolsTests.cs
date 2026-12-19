@@ -249,6 +249,47 @@ public sealed class TelegramToolsTests
     }
 
     [TestMethod]
+    public async Task SearchFolderMessagesAsync_WhenRequestIsCanceled_LogsCancellationAndRethrows()
+    {
+        // Arrange
+        using CancellationTokenSource cancellation = new();
+        await cancellation.CancelAsync();
+        SearchServiceMock.SearchInFolderAsync(Arg.Any<FolderSearchRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromCanceled<FolderSearchResult>(cancellation.Token));
+        LoggerMock.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+        TelegramTools tools = new(SearchServiceMock, new ToolsOptions(), LoggerMock);
+
+        // Act
+        await Assert.ThrowsAsync<OperationCanceledException>(() => tools.SearchFolderMessagesAsync(
+            folder: "folder",
+            keywords: ["word"],
+            from: "2020-01-01T00:00:00Z",
+            cancellationToken: cancellation.Token));
+
+        // Assert
+        Assert.AreEqual(LogLevel.Information, GetLogArguments(LoggerMock, "TelegramSearchCanceled")[0]);
+        Assert.AreEqual(1, LoggerMock.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(ILogger.Log)));
+    }
+
+    [TestMethod]
+    public async Task SearchFolderMessagesAsync_WhenCursorIsOutOfRange_ReturnsCursorExpiredWithReason()
+    {
+        // Arrange
+        SearchServiceMock.GetPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(FolderSearchResult.CreateCursorOutOfRange());
+        TelegramTools tools = new(SearchServiceMock, new ToolsOptions(), NullLogger<TelegramTools>.Instance);
+
+        // Act
+        CallToolResult response = await tools.SearchFolderMessagesAsync(cursor: "id:999");
+        using var document = JsonDocument.Parse(((TextContentBlock)response.Content.Single()).Text);
+
+        // Assert
+        Assert.IsTrue(response.IsError);
+        Assert.AreEqual(FolderSearchStatus.CursorExpired.ToString(), document.RootElement.GetProperty("code").GetString());
+        StringAssert.Contains(document.RootElement.GetProperty("message").GetString(), "past the end of the search results");
+    }
+
+    [TestMethod]
     public async Task SearchFolderMessagesAsync_WhenCursorSearchIsExpired_ReturnsCursorExpired()
     {
         // Arrange

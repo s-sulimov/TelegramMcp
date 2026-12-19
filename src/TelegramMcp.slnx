@@ -3,6 +3,8 @@
     <File Path=".editorconfig" />
     <File Path="Directory.Build.props" />
   </Folder>
+  <Project Path="TelegramMcp.CLI.IntegrationTests.Fakes/TelegramMcp.CLI.IntegrationTests.Fakes.csproj" />
+  <Project Path="TelegramMcp.CLI.IntegrationTests/TelegramMcp.CLI.IntegrationTests.csproj" />
   <Project Path="TelegramMcp.CLI/TelegramMcp.CLI.csproj" Id="ea0d418a-f2a8-4ee9-accc-dfe5e724e5da" />
   <Project Path="TelegramMcp.TelegramClient.Tests/TelegramMcp.TelegramClient.Tests.csproj" />
   <Project Path="TelegramMcp.TelegramClient/TelegramMcp.TelegramClient.csproj" />

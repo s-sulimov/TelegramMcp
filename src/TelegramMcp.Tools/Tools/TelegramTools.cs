@@ -17,6 +17,9 @@ public sealed partial class TelegramTools(
     ToolsOptions options,
     ILogger<TelegramTools> logger)
 {
+    /// <summary>The name of the search tool.</summary>
+    internal const string SearchToolName = "search_folder_messages";
+
     private const string UtcDateFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
 
     /// <summary>Searches messages in a Telegram folder.</summary>
@@ -31,7 +34,7 @@ public sealed partial class TelegramTools(
     /// <param name="cancellationToken">Token used to cancel the request.</param>
     /// <returns>The search page or an error response.</returns>
     [McpServerTool(
-        Name = "search_folder_messages",
+        Name = SearchToolName,
         Title = "Search Telegram folder messages",
         ReadOnly = true,
         Destructive = false,
@@ -66,6 +69,11 @@ public sealed partial class TelegramTools(
 
             FolderSearchResult result = await searchService.SearchInFolderAsync(request!, cancellationToken);
             return result.ToToolResult(logger);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            LogTelegramSearchCanceled(logger);
+            throw;
         }
         catch (Exception exception)
         {
@@ -194,6 +202,12 @@ public sealed partial class TelegramTools(
         Level = LogLevel.Warning,
         Message = "Telegram search failed.")]
     private static partial void LogTelegramSearchFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(
+        EventName = "TelegramSearchCanceled",
+        Level = LogLevel.Information,
+        Message = "Telegram search was canceled.")]
+    private static partial void LogTelegramSearchCanceled(ILogger logger);
 
     private async Task<CallToolResult> GetCursorPageAsync(
         string cursor,

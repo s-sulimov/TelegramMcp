@@ -331,7 +331,9 @@ public sealed class MessageSearchServiceTests
         // Arrange
         InputPeerChat basicGroup = new(BasicGroupId);
         InputPeerChannel failingChannel = new(FirstChannelId, 0);
-        ITelegramClientWrapper telegramClient = CreateTelegramClient(CreateFolder(FolderTitle, basicGroup, failingChannel));
+        InputPeerChannel workingChannel = new(SecondChannelId, 0);
+        ITelegramClientWrapper telegramClient = CreateTelegramClient(CreateFolder(FolderTitle, basicGroup, failingChannel, workingChannel));
+        SetUpSearch(telegramClient, workingChannel, "alpha", CreateSearchResponse(SecondChannelId));
         telegramClient
             .SearchMessagesAsync(failingChannel, "alpha", Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<int>(), Arg.Any<int>())
             .Returns(Task.FromException<Messages_MessagesBase>(new WTException("search failed")));
@@ -463,17 +465,28 @@ public sealed class MessageSearchServiceTests
     }
 
     [TestMethod]
-    public async Task SearchInFolderAsync_WhenSessionFileIsLocked_PropagatesIOException()
+    public async Task SearchInFolderAsync_WhenSessionFileIsLocked_ReturnsSessionUnavailableAndLogsReason()
     {
         // Arrange
-        ITelegramClientWrapper telegramClient = CreateTelegramClient(CreateFolder(FolderTitle));
-        telegramClient.IsAuthorized().Returns(_ => throw new IOException("The session file is in use."));
-        using MessageSearchService service = CreateService(telegramClient);
+        // The real wrapper opens the file, so the test also checks the exception of the Telegram library. No connection is made.
+        var sessionPath = Path.Combine(AppContext.BaseDirectory, $"{Guid.NewGuid():N}.session");
+        using FileStream lockedSession = new(
+            sessionPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, bufferSize: 1, FileOptions.DeleteOnClose);
+        TelegramClientOptions options = new() { ApiId = "12345", ApiHash = "0123456789abcdef0123456789abcdef" };
+        using TelegramClientWrapper telegramClient = new(options, sessionPath);
+        ILogger<MessageSearchService> logger = Substitute.For<ILogger<MessageSearchService>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+        using MessageSearchService service = CreateService(telegramClient, logger: logger);
 
-        // Act & Assert
-        await Assert.ThrowsExactlyAsync<IOException>(
-            () => service.SearchInFolderAsync(CreateRequest(SingleKeyword), CancellationToken.None));
-        await telegramClient.DidNotReceive().ConnectAsync();
+        // Act
+        FolderSearchResult result = await service.SearchInFolderAsync(CreateRequest(SingleKeyword), CancellationToken.None);
+
+        // Assert
+        Assert.AreEqual(FolderSearchStatus.SessionUnavailable, result.Status);
+        var logArguments = logger.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(ILogger.Log)).GetArguments();
+        Assert.AreEqual(LogLevel.Warning, logArguments[0]);
+        Assert.AreEqual("SessionFileUnavailable", ((EventId)logArguments[1]!).Name);
+        Assert.IsInstanceOfType<IOException>(logArguments[3]);
     }
 
     [TestMethod]
@@ -548,11 +561,79 @@ public sealed class MessageSearchServiceTests
     }
 
     [TestMethod]
-    public async Task SearchInFolderAsync_WhenChatSearchHitsFloodWait_ReportsFloodWaitWarning()
+    [DataRow(typeof(IOException))]
+    [DataRow(typeof(SocketException))]
+    [DataRow(typeof(HttpRequestException))]
+    [DataRow(typeof(TimeoutException))]
+    public async Task SearchInFolderAsync_WhenConnectionFailsWithNetworkError_ReturnsTelegramError(Type exceptionType)
+    {
+        // Arrange
+        ITelegramClientWrapper telegramClient = CreateTelegramClient(CreateFolder(FolderTitle));
+        var networkError = (Exception)Activator.CreateInstance(exceptionType)!;
+        telegramClient.ConnectAsync().Returns(Task.FromException(networkError));
+        using MessageSearchService service = CreateService(telegramClient);
+
+        // Act
+        FolderSearchResult result = await service.SearchInFolderAsync(CreateRequest(SingleKeyword), CancellationToken.None);
+
+        // Assert
+        Assert.AreEqual(FolderSearchStatus.TelegramError, result.Status);
+    }
+
+    [TestMethod]
+    public async Task SearchInFolderAsync_WhenEveryChatSearchFails_ReturnsTelegramError()
+    {
+        // Arrange
+        ITelegramClientWrapper telegramClient = CreateTelegramClient(
+            CreateFolder(FolderTitle, new InputPeerChannel(FirstChannelId, 0), new InputPeerChannel(SecondChannelId, 0)));
+        telegramClient
+            .SearchMessagesAsync(Arg.Any<InputPeer>(), "alpha", Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<int>(), Arg.Any<int>())
+            .Returns(Task.FromException<Messages_MessagesBase>(new IOException()));
+        using MessageSearchService service = CreateService(telegramClient);
+
+        // Act
+        FolderSearchResult result = await service.SearchInFolderAsync(CreateRequest(SingleKeyword), CancellationToken.None);
+
+        // Assert
+        Assert.AreEqual(FolderSearchStatus.TelegramError, result.Status);
+    }
+
+    [TestMethod]
+    public async Task SearchInFolderAsync_WhenOnlyChatFailsAfterFirstKeyword_ReturnsFoundMessagesAndSkipsOtherKeywords()
     {
         // Arrange
         InputPeerChannel channel = new(FirstChannelId, 0);
         ITelegramClientWrapper telegramClient = CreateTelegramClient(CreateFolder(FolderTitle, channel));
+        SetUpSearch(
+            telegramClient,
+            channel,
+            "alpha",
+            CreateSearchResponse(FirstChannelId, CreateMessage(1, FirstChannelId, MessageDate, "alpha")));
+        telegramClient
+            .SearchMessagesAsync(channel, "beta", Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<int>(), Arg.Any<int>())
+            .Returns(Task.FromException<Messages_MessagesBase>(new RpcException(420, "FLOOD_WAIT_X", 300)));
+        using MessageSearchService service = CreateService(telegramClient);
+
+        // Act
+        FolderSearchResult result = await service.SearchInFolderAsync(CreateRequest(["alpha", "beta", "gamma"]), CancellationToken.None);
+
+        // Assert
+        Assert.AreEqual(FolderSearchStatus.Success, result.Status);
+        Assert.AreEqual(1, result.Page!.TotalFound);
+        Assert.AreEqual(CreateChatSearchFailedWarning(FirstChannelId, "flood wait"), result.Page.Warnings.Single());
+        Assert.IsFalse(result.Page.Complete);
+        await telegramClient.DidNotReceive().SearchMessagesAsync(
+            channel, "gamma", Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<int>(), Arg.Any<int>());
+    }
+
+    [TestMethod]
+    public async Task SearchInFolderAsync_WhenChatSearchHitsFloodWait_ReportsFloodWaitWarning()
+    {
+        // Arrange
+        InputPeerChannel channel = new(FirstChannelId, 0);
+        InputPeerChannel workingChannel = new(SecondChannelId, 0);
+        ITelegramClientWrapper telegramClient = CreateTelegramClient(CreateFolder(FolderTitle, channel, workingChannel));
+        SetUpSearch(telegramClient, workingChannel, "alpha", CreateSearchResponse(SecondChannelId));
         telegramClient
             .SearchMessagesAsync(channel, "alpha", Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<int>(), Arg.Any<int>())
             .Returns(Task.FromException<Messages_MessagesBase>(new RpcException(420, "FLOOD_WAIT_X", 300)));
@@ -572,7 +653,9 @@ public sealed class MessageSearchServiceTests
     {
         // Arrange
         InputPeerChannel channel = new(FirstChannelId, 0);
-        ITelegramClientWrapper telegramClient = CreateTelegramClient(CreateFolder(FolderTitle, channel));
+        InputPeerChannel workingChannel = new(SecondChannelId, 0);
+        ITelegramClientWrapper telegramClient = CreateTelegramClient(CreateFolder(FolderTitle, channel, workingChannel));
+        SetUpSearch(telegramClient, workingChannel, "alpha", CreateSearchResponse(SecondChannelId));
         telegramClient
             .SearchMessagesAsync(channel, "alpha", Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<int>(), Arg.Any<int>())
             .Returns(Task.FromException<Messages_MessagesBase>(new RpcException(400, "CHANNEL_PRIVATE", 0)));
@@ -724,7 +807,7 @@ public sealed class MessageSearchServiceTests
     }
 
     [TestMethod]
-    public async Task GetPageAsync_WhenOffsetIsBeyondLastMessage_ReturnsEmptyPage()
+    public async Task GetPageAsync_WhenOffsetIsBeyondLastMessage_ReturnsCursorOutOfRange()
     {
         // Arrange
         InputPeerChannel channel = new(FirstChannelId, 0);
@@ -738,12 +821,27 @@ public sealed class MessageSearchServiceTests
         FolderSearchResult firstPage = await service.SearchInFolderAsync(CreateRequest(SingleKeyword), CancellationToken.None);
 
         // Act
-        FolderSearchResult page = await service.GetPageAsync(firstPage.Page!.SearchId, 10, CancellationToken.None);
+        FolderSearchResult result = await service.GetPageAsync(firstPage.Page!.SearchId, firstPage.Page.TotalFound, CancellationToken.None);
+
+        // Assert
+        Assert.AreEqual(FolderSearchStatus.CursorOutOfRange, result.Status);
+        Assert.IsNull(result.Page);
+    }
+
+    [TestMethod]
+    public async Task GetPageAsync_WhenNothingIsFoundAndOffsetIsZero_ReturnsEmptyPage()
+    {
+        // Arrange
+        ITelegramClientWrapper telegramClient = CreateTelegramClient(CreateFolder(FolderTitle));
+        using MessageSearchService service = CreateService(telegramClient);
+        FolderSearchResult firstPage = await service.SearchInFolderAsync(CreateRequest(SingleKeyword), CancellationToken.None);
+
+        // Act
+        FolderSearchResult page = await service.GetPageAsync(firstPage.Page!.SearchId, 0, CancellationToken.None);
 
         // Assert
         Assert.AreEqual(FolderSearchStatus.Success, page.Status);
-        Assert.AreEqual(0, page.Page!.Messages.Count);
-        Assert.AreEqual(1, page.Page.TotalFound);
+        Assert.AreEqual(0, page.Page!.TotalFound);
     }
 
     [TestMethod]
@@ -1439,6 +1537,29 @@ public sealed class MessageSearchServiceTests
         // Assert
         Assert.AreEqual(FolderSearchStatus.Success, result.Status);
         Assert.AreEqual(0, result.Page!.TotalFound);
+    }
+
+    [TestMethod]
+    public async Task SearchInFolderAsync_WhenChatSearchFails_LogsWarning()
+    {
+        // Arrange
+        InputPeerChannel channel = new(FirstChannelId, 0);
+        ITelegramClientWrapper telegramClient = CreateTelegramClient(CreateFolder(FolderTitle, channel));
+        telegramClient
+            .SearchMessagesAsync(channel, "alpha", Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<int>(), Arg.Any<int>())
+            .Returns(Task.FromException<Messages_MessagesBase>(new WTException("search failed")));
+        ILogger<MessageSearchService> logger = Substitute.For<ILogger<MessageSearchService>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+        using MessageSearchService service = CreateService(telegramClient, logger: logger);
+
+        // Act
+        await service.SearchInFolderAsync(CreateRequest(SingleKeyword), CancellationToken.None);
+
+        // Assert
+        var logArguments = logger.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(ILogger.Log)).GetArguments();
+        Assert.AreEqual(LogLevel.Warning, logArguments[0]);
+        Assert.AreEqual("ChatSearchFailed", ((EventId)logArguments[1]!).Name);
+        Assert.AreEqual(CreateChatSearchFailedWarning(FirstChannelId, nameof(WTException)), logArguments[2]!.ToString());
     }
 
     [TestMethod]

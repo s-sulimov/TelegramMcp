@@ -39,7 +39,10 @@ internal sealed partial class AuthCommand(
           --phone <number>   Account phone number in international format.
 
         The values can also be provided via the environment variables
-        Telegram__ApiId, Telegram__ApiHash and Telegram__Phone.
+        Telegram__ApiId, Telegram__ApiHash and Telegram__Phone or via the ApiId,
+        ApiHash and Phone values of the "Telegram" section in appsettings.json
+        next to the executable. Command-line options take precedence over
+        environment variables, which take precedence over appsettings.json.
         The verification code and the two-step verification password
         (if enabled) are requested interactively.
         """;

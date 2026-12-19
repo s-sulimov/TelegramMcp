@@ -9,11 +9,17 @@ public enum FolderSearchStatus
     /// <summary>The Telegram session is not authorized.</summary>
     NotAuthorized,
 
+    /// <summary>The Telegram session file cannot be opened, most likely because another process uses it.</summary>
+    SessionUnavailable,
+
     /// <summary>The requested folder was not found.</summary>
     FolderNotFound,
 
     /// <summary>The search result is unknown or expired.</summary>
     CursorExpired,
+
+    /// <summary>The requested page starts after the last found message.</summary>
+    CursorOutOfRange,
 
     /// <summary>The Telegram client configuration is invalid.</summary>
     InvalidConfiguration,
