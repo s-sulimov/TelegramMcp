@@ -24,9 +24,9 @@ public static class AssemblySetup
     }
 
     /// <summary>
-    /// Deletes the CLI copy shared by the tests. Runs after the last test, because the tests run in parallel
-    /// and none of them knows when the others stop using the copy.
+    /// Deletes the directory with the CLI copies and the files of the tests. Runs once after the last test, even if some tests failed.
+    /// The earlier runs that were interrupted leave their files there, so the whole directory is deleted.
     /// </summary>
     [AssemblyCleanup]
-    public static void DeleteSharedCliCopy() => CliApplication.DeleteSharedCopy();
+    public static void DeleteCliRuns() => CliApplication.DeleteRuns();
 }

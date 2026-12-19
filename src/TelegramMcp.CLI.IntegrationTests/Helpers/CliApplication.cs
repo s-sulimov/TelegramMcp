@@ -14,6 +14,7 @@ internal static class CliApplication
     private const string LogsDirectoryName = "logs";
     private const string RunsDirectoryName = "cli-runs";
 
+    private static readonly string RunsDirectory = Path.Combine(AppContext.BaseDirectory, RunsDirectoryName);
     private static readonly Lazy<string> SharedCopy = new(CreateSharedCopy);
 
     /// <summary>Gets the directory of the copy shared by the tests. The tests must not change its files.</summary>
@@ -23,7 +24,7 @@ internal static class CliApplication
     /// <param name="namePrefix">The beginning of the directory name.</param>
     /// <returns>The unique directory path.</returns>
     internal static string CreateRunDirectoryPath(string namePrefix) =>
-        Path.Combine(AppContext.BaseDirectory, RunsDirectoryName, $"{namePrefix}-{Guid.NewGuid():N}");
+        Path.Combine(RunsDirectory, $"{namePrefix}-{Guid.NewGuid():N}");
 
     /// <summary>Copies the built CLI.</summary>
     /// <param name="targetDirectory">The directory to copy to.</param>
@@ -44,15 +45,15 @@ internal static class CliApplication
         }
     }
 
-    /// <summary>Deletes the shared copy if a test created it.</summary>
-    internal static void DeleteSharedCopy()
+    /// <summary>Deletes the files of all test runs, including the earlier runs that were interrupted.</summary>
+    internal static void DeleteRuns()
     {
-        if (!SharedCopy.IsValueCreated)
+        if (!Directory.Exists(RunsDirectory))
         {
             return;
         }
 
-        Directory.Delete(SharedDirectory, recursive: true);
+        Directory.Delete(RunsDirectory, recursive: true);
     }
 
     private static string CreateSharedCopy()
