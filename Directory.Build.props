@@ -7,6 +7,9 @@
     <!-- Treat all warnings as errors -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
 
+    <!-- Keep line numbers in stack traces without separate .pdb files -->
+    <DebugType Condition="'$(Configuration)' == 'Release'">embedded</DebugType>
+
     <!-- Enable .NET code quality analyzers -->
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisMode>Recommended</AnalysisMode>

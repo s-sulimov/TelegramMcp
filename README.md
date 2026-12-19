@@ -64,10 +64,38 @@ To switch to another account or to start over, delete `telegram.session` and rep
 
 ## Requirements
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download) to build the project
 - A Telegram account and an application created at [my.telegram.org](https://my.telegram.org)
 
 NuGet package versions are managed centrally in `Directory.Packages.props`; the test project SDK version is in `global.json`.
+
+## Publishing
+
+Run this command from the repository root:
+
+```powershell
+dotnet publish .\src\TelegramMcp.CLI\TelegramMcp.CLI.csproj
+```
+
+On 64-bit Windows (x64), the files are in `src\TelegramMcp.CLI\bin\Release\net10.0\win-x64\publish\`:
+
+- `TelegramMcp.exe`
+- `appsettings.json`
+- `README.md`, the [user guide](docs/users/README.md)
+
+On other platforms, the folder has the platform name instead of `win-x64`.
+
+To publish to a different folder, add `-o`:
+
+```powershell
+dotnet publish .\src\TelegramMcp.CLI\TelegramMcp.CLI.csproj -o D:\Apps\TelegramMcp
+```
+
+The .NET 10 Runtime must be installed on the machine that runs the executable; the SDK is not needed there.
+
+`telegram.session` and `logs\` are created next to the executable, so the folder must be writable.
+To update the server, stop it and publish to the same folder again. The session and logs are kept,
+but `appsettings.json` can be overwritten, so it is safer to set the credentials through environment variables.
 
 ## MCP server
 
@@ -77,7 +105,7 @@ Start the stdio MCP server with:
 dotnet run --project src\TelegramMcp.CLI
 ```
 
-Or run the published `TelegramMcp.exe` executable. Configure the Telegram application
+Or run the published `TelegramMcp.exe` executable (see [Publishing](#publishing)). Configure the Telegram application
 through `Telegram__ApiId` and `Telegram__ApiHash`. The phone number is needed only for `--auth`.
 The server reads the same `telegram.session` file used by `--auth`.
 

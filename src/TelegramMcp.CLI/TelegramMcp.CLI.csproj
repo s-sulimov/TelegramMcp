@@ -6,11 +6,19 @@
     <AssemblyName>TelegramMcp</AssemblyName>
   </PropertyGroup>
 
+  <!-- Publish only the executable, appsettings.json and the user guide; the .NET runtime must be installed on the target machine -->
+  <PropertyGroup>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>false</SelfContained>
+    <PublishDocumentationFiles>false</PublishDocumentationFiles>
+  </PropertyGroup>
+
   <ItemGroup>
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="appsettings.Development.json"
           CopyToOutputDirectory="PreserveNewest" Condition="'$(Configuration)' == 'Debug'" />
     <None Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+    <None Include="..\..\docs\users\README.md" Link="README.md" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
