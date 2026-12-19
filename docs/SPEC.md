@@ -1,174 +1,191 @@
-# TelegramMcp — спецификация MCP сервера
+# TelegramMcp: MCP server specification
 
-Спецификация для AI-first реализации MCP сервера для Telegram. Авторизация (`--auth`) уже реализована и в эту спецификацию не входит.
+This document describes how the Telegram MCP server currently works. Authorization (`--auth`) is covered only where it affects the server.
 
-## 1. Цель и границы
+## 1. Purpose and scope
 
-Сервер предоставляет **ровно один MCP tool** — `search_folder_messages`. Tool получает название папки Telegram, ключевые слова и период, ищет сообщения в явно добавленных и закреплённых чатах папки и возвращает подходящие: ссылку на сообщение, текст и вложенные ссылки. Чаты, входящие в папку только по динамическим правилам, не обрабатываются. Вложенные изображения, документы и видео не возвращаются и не скачиваются.
+The server provides **exactly one MCP tool**, `search_folder_messages`. The tool takes a Telegram folder name, keywords and a period. It searches the chats that were explicitly added to the folder or pinned in it, and returns a link to each matching message, its text and the links it contains. Chats that belong to the folder only because of its dynamic rules are not searched. Images, documents and videos are neither returned nor downloaded.
 
-Ограничения:
+Constraints:
 
-- Минимизировать количество запросов к API Telegram.
-- Этап 1: stdio-транспорт. Этап 2 (позже): Web API. Основная логика не должна зависеть от транспорта.
-- Только чтение. Сервер ничего не отправляет, не редактирует, не удаляет и не помечает сообщения прочитанными.
+- Keep the number of Telegram API requests to a minimum.
+- The transport is stdio. The core logic does not depend on the transport.
+- Read-only. The server never sends, edits or deletes messages, and never marks them as read.
 
-## 2. Структура решения и зависимости
+## 2. Solution structure and dependencies
 
 ```
 TelegramMcp.CLI  ──►  TelegramMcp.Tools  ──►  TelegramMcp.TelegramClient
 ```
 
-Ссылки строго однонаправленные. `CLI` имеет прямую ссылку только на `Tools`; `TelegramClient` доступен из `CLI` транзитивно. Команда `--auth` нужна только `CLI`, поэтому `IAuthorizationService` остаётся в `TelegramClient`, а `CLI` использует его через транзитивную зависимость и регистрирует сам (как сейчас в `Program.cs`). `Tools` содержит только функциональность, востребованную и в `CLI`, и в будущем Web API, поэтому никаких расширений для авторизации в нём нет.
+References go in one direction only. `CLI` references only `Tools` directly and gets `TelegramClient` transitively. The `--auth` command is needed only by `CLI`, which uses `IAuthorizationService` from `TelegramClient` through that transitive reference. Dependencies for both modes are registered in `Tools` (section 2.2).
 
-| Проект | Ответственность | Ключевые зависимости |
+| Project | Responsibility | Key dependencies |
 |---|---|---|
-| `TelegramMcp.TelegramClient` | Всё взаимодействие с Telegram (WTelegramClient). Не знает про MCP и транспорт. Возвращает простые DTO. | `WTelegramClient` |
-| `TelegramMcp.Tools` (новый) | Описание MCP tool'а, валидация входа, кодирование курсора пагинации, усечение текста, преобразование DTO в ответ MCP. Без состояния, без кода хоста и транспорта (см. 2.3). | `ModelContextProtocol.Core` (только атрибуты/типы контракта), `TelegramMcp.TelegramClient` |
-| `TelegramMcp.CLI` | Хост: конфигурация, логирование, команда `--auth`, stdio-транспорт MCP. Без логики поиска (см. 2.3). | `Microsoft.Extensions.Hosting`, `ModelContextProtocol`, `TelegramMcp.Tools` |
+| `TelegramMcp.TelegramClient` | All communication with Telegram (WTelegramClient) and storage of result sets. Knows nothing about MCP or the transport. Returns plain DTOs. | `WTelegramClient`, `Microsoft.Extensions.Caching.Memory`, `Microsoft.Extensions.Logging.Abstractions` |
+| `TelegramMcp.Tools` | MCP tool definition, input validation, pagination cursor encoding, text truncation, conversion of DTOs to MCP responses, dependency registration. Stateless, with no host or transport code (see 2.3). | `ModelContextProtocol.Core`, `Microsoft.Extensions.DependencyInjection.Abstractions`, `TelegramMcp.TelegramClient` |
+| `TelegramMcp.CLI` | Host: configuration, logging, the `--auth` command, the MCP stdio transport. No search logic (see 2.3). | `Microsoft.Extensions.Hosting`, `ModelContextProtocol`, `Serilog`, `TelegramMcp.Tools` |
 
-Будущий Web API хост — новый проект со ссылкой на `TelegramMcp.Tools` и `ModelContextProtocol.AspNetCore`. Он не должен требовать изменений в `Tools` и `TelegramClient`.
+### 2.1 Namespaces and conventions
 
-### 2.1 Пространства имён и соглашения
+Follow the existing code: `Sulimov.TelegramMcp.<Project>`, file-scoped namespaces with `using` directives after them, XML documentation for public members, `net10.0`, nullable and `ImplicitUsings` enabled. All projects are included in `src\TelegramMcp.slnx`.
 
-Следовать существующему коду: `Sulimov.TelegramMcp.<Проект>`, file-scoped namespace с `using` после него, XML-документация публичных членов, `net10.0`, nullable включён, `ImplicitUsings` включён. Новые проекты добавить в `src\TelegramMcp.slnx`.
+### 2.2 Dependency registration
 
-### 2.2 Регистрация (DI только в CLI)
+The registration extension methods are in `Tools` (`ServiceCollectionExtensions`). `TelegramClient` knows nothing about `IServiceCollection`: it consists of ordinary classes with constructors.
 
-Весь DI реализуется на уровне хоста (`CLI`, позже Web API). `TelegramClient` и `Tools` не знают про `IServiceCollection` и не содержат extension-методов регистрации: это обычные классы с конструкторами, зависимости передаются параметрами.
+- `AddTelegramMcpTools(TelegramMcpToolsOptions)` is for server mode. It registers the settings, `ITelegramClientWrapper` and `IMessageSearchService` as singletons.
+- `AddTelegramAuthorization()` is for the `--auth` command. It registers `ITelegramAuthorizationClientWrapper` (singleton) and `IAuthorizationService` (transient).
+- The host (`CLI`, `Program.cs`) reads the configuration, sets up logging and registers the MCP server with `AddMcpServer().WithStdioServerTransport().WithTools<TelegramTools>()`, along with the `ToolArgumentTypeFilter` call filter from `Tools` (section 7).
 
-- `TelegramClient` предоставляет `IAuthorizationService` и `IMessageSearchService` как обычные классы; настройки (`api_id`, `api_hash`, путь к сессии) передаются простым options-объектом/параметрами конструктора. `IMessageSearchService` — `IDisposable` и сам управляет временем жизни клиента Telegram.
-- `Tools` предоставляет публичный тип `TelegramTools` (tool) и его зависимости (`ToolsOptions` и т. п.) как обычные классы. Публичные типы `Tools` должны быть пригодны для регистрации хостом без обёрток.
-- `CLI` в `Program.cs` сам регистрирует всё: `IMessageSearchService` как singleton, сервисы `Tools`, `IAuthorizationService` (для `--auth`) и MCP сервер — `AddMcpServer().WithStdioServerTransport().WithTools<TelegramTools>()`. Для Web API хост сделает то же самое с HTTP-транспортом.
+All calls to WTelegramClient go through two wrappers: `ITelegramClientWrapper` (search) and `ITelegramAuthorizationClientWrapper` (authorization). These are what the tests replace. `IMessageSearchService` and `ITelegramClientWrapper` are `IDisposable`; the wrapper manages the lifetime of the Telegram client.
 
-### 2.3 Архитектурные границы
+### 2.3 Project boundaries
 
-Разграничение «что» и «как»: `Tools` отвечает за *что* делает сервер (контракт tool'а и логика), хост — за *как* он запускается, конфигурируется и общается с агентом.
+`Tools` defines *what* the server does (the tool contract and logic). The host defines *how* it is started and configured, and how it communicates with the agent.
 
-| | `Tools` | `CLI` (и будущий Web API) |
+| | `Tools` | `CLI` |
 |---|---|---|
-| Может использовать | `TelegramClient`, `ModelContextProtocol.Core` (только атрибуты/типы контракта tool'а), `Microsoft.Extensions.Logging.Abstractions` (`ILogger`) | `Tools`, `Microsoft.Extensions.Hosting` (DI, конфигурация, логирование), `ModelContextProtocol` (hosting + транспорт), для Web API — `ModelContextProtocol.AspNetCore` |
-| Не должен содержать | DI (`IServiceCollection`, extension-методы регистрации), Hosting, транспорты, ASP.NET, консольный ввод-вывод, чтение аргументов командной строки, настройку логирования | Логику поиска, пагинацию, хранилище результатов, валидацию аргументов tool'а, обращения к типам `WTelegram`/`TL` |
-| Точка входа | Тип `TelegramTools` | `Program.cs` |
+| May use | `TelegramClient`, `ModelContextProtocol.Core`, `Microsoft.Extensions.DependencyInjection.Abstractions` (only to register its own dependencies), `ILogger` | `Tools`, `Microsoft.Extensions.Hosting` (DI, configuration, logging), `ModelContextProtocol` (hosting + transport) |
+| Must not contain | Hosting, transports, ASP.NET, console I/O, command-line parsing, logging setup | Search logic, pagination, result storage, tool argument validation, use of `WTelegram`/`TL` types (except `WTelegram.Helpers.Log`, to redirect the log) |
+| Entry point | The `TelegramTools` type, the `ToolArgumentTypeFilter` filter, the registration methods | `Program.cs` |
 
-Исключение: команда `--auth` существует только в `CLI` и использует `IAuthorizationService` напрямую (транзитивная зависимость); в `Tools` она не попадает. Правило проверяется ревью.
+The `--auth` command exists only in `CLI`. The only thing it uses from `Tools` is the `AddTelegramAuthorization` registration method. These rules are checked in code review.
 
-## 3. Правила работы процесса и сессии
+## 3. Process and session rules
 
-- stdout зарезервирован под протокол MCP. В режиме сервера stderr тоже не используется для логов: **все логи пишутся только в файл**. Файловое логирование настраивается исключительно в `CLI` (провайдер — на выбор реализации, например Serilog с файловым sink; `Tools` и `TelegramClient` используют только `ILogger`). Путь по умолчанию — `logs\telegramMcp-.log` в `AppContext.BaseDirectory` с ежедневной ротацией и ограничением числа файлов; путь и уровень настраиваются (`Logging:File:*`). Режим `--auth` не меняется (интерактивный ввод идёт через консоль).
-- `WTelegram.Helpers.Log` в режиме сервера целиком перенаправляется в `ILogger` (без фильтрации по категории `WTelegram` — все уровни попадают в файловый лог в соответствии с общим уровнем логирования). Секреты (`api_id`, `api_hash`, содержимое сессии) в логи попадать не должны; перед реализацией проверить, что подробные логи библиотеки их не содержат, иначе ограничить уровень для категории `WTelegram`.
-- Клиент Telegram — **singleton** на время жизни процесса, создаётся лениво при первом вызове tool'а. Использует `telegram.session` из `AppContext.BaseDirectory` (тот же путь, что и у команды авторизации; вынести в общую константу/опцию).
-- Один файл сессии должен использоваться только одним процессом одновременно (иначе `AUTH_KEY_DUPLICATED`). Отразить в README.
-- Режим сервера никогда не выполняет интерактивную авторизацию: используется только существующая сессия. При её отсутствии или отзыве сервис возвращает результат `NotAuthorized`, который преобразуется в ошибку tool'а (раздел 7).
-- Учётные данные (`api_id`, `api_hash`, телефон) берутся из конфигурации с теми же ключами, что и у команды авторизации. Точные ключи проверить в `AuthCommand.cs` и переиспользовать.
-- Вызовы Telegram должны учитывать `CancellationToken` MCP-запроса там, где это позволяет WTelegramClient.
+- stdout is reserved for the MCP protocol. In server mode, stderr is not used for logs either: **all logs go to a file only** (Serilog, configured only in `CLI`; `Tools` and `TelegramClient` use only `ILogger`). Each entry contains the time, level, event name and message. The defaults are `logs\telegramMcp-.log` in `AppContext.BaseDirectory`, level `Information`, a new file every day, and 31 files kept. In `--auth` mode, the logs and the result are written to stderr, and the verification code and password are requested in the console.
+- In server mode, all `WTelegram.Helpers.Log` output is redirected to `ILogger`. There is no separate filter for the `WTelegram` category, so its messages reach the log file according to the general log level. Secrets (`api_id`, `api_hash`, session contents) must not appear in the logs. The library's own detailed logs have not been checked for secrets (section 10).
+- There is one Telegram client per process, created on the first tool call that needs it. If the session has no authorized user, the client is closed, the session file is released, and the next call creates a new client, so the server does not need a restart after `--auth`. If the session is revoked while the server is running, however, the client is not recreated and keeps the session file open, so the server must be stopped before running `--auth` again. The session is stored in `telegram.session` in `AppContext.BaseDirectory` and is shared with the authorization command.
+- Only one process at a time may use a session file; otherwise Telegram can return `AUTH_KEY_DUPLICATED`. If the file is in use, the tool returns `SessionUnavailable` (section 7). This is also covered in the README.
+- Server mode never starts interactive authorization and only uses an existing session. If the session is missing or has been revoked, the service returns `NotAuthorized`, which becomes a tool error (section 7).
+- The server needs `Telegram:ApiId` and `Telegram:ApiHash`, the same keys the authorization command uses. `Telegram:Phone` is used only by `--auth`. Before connecting, the server checks that the session file exists, `ApiId` is a positive number and `ApiHash` is 32 hexadecimal characters (surrounding whitespace is removed).
+- WTelegramClient methods do not accept a `CancellationToken`, so cancellation is checked between Telegram requests and while waiting for a free search slot. A request that has already been sent is allowed to finish, but no new ones are started.
+- When the client closes stdin, the server immediately cancels running searches, releases the Telegram client and exits with code 0.
 
-## 4. Воркфлоу работы с Telegram
+### Configuration settings
 
-Точные сигнатуры методов сверить с WTelegramClient 4.4.12 (`Messages_GetDialogFilters`, `Messages_Search<T>`); ниже описаны методы API Telegram.
+Command-line arguments take priority, followed by environment variables (`Telegram__ApiId`) and then `appsettings.json`. An invalid value is replaced with the default.
 
-### Шаг 1 — Найти папку: `messages.getDialogFilters` (1 запрос)
+| Key | Default | Description |
+|---|---|---|
+| `Telegram:MaxParallelSearches` | 4 | How many chats can be searched at the same time, across the whole process. |
+| `Tools:DefaultPageSize` | 20 | Page size when the agent does not set `pageSize` (1–100). |
+| `Tools:MaxMatches` | 1000 | Hard limit on the number of messages in one search result. |
+| `Logging:File:Path` | `logs\telegramMcp-.log` | Log file path. |
+| `Logging:File:Level` | `Information` | Minimum level (Serilog level names). |
+| `Logging:File:RetainedFiles` | 31 | How many log files to keep. |
 
-- Список папок запрашивается заново при каждом поиске (кэша нет, раздел 6).
-- Сопоставление названия: без учёта регистра, с обрезкой пробелов, ordinal. В свежих layer `DialogFilter.title` — это `TextWithEntities`, использовать его `text`. Если несколько папок с одним названием — берётся первая, в лог пишется предупреждение.
-- Обрабатываемые типы: `DialogFilter` и `DialogFilterChatlist` (расшаренная папка, только `include_peers`). `DialogFilterDefault` («Все чаты») игнорируется.
-- Папка не найдена → ошибка `FolderNotFound` со списком доступных названий, чтобы агент мог повторить вызов.
+## 4. Working with Telegram
 
-### Шаг 2 — Развернуть папку в список чатов
+This section refers to Telegram API methods. The server calls them through WTelegramClient 4.4.12 (`Messages_GetDialogFilters`, `Messages_Search`).
 
-Чаты берутся только из `include_peers` и `pinned_peers` и дедуплицируются по типу и ID. Динамические правила папки не применяются: чаты, входящие только по правилам, не ищутся. Дополнительный запрос списка диалогов не выполняется.
-- Затем чаты фильтруются по возможности построить публичную ссылку (раздел 5, «Построение ссылки»): остаются только каналы и супергруппы. Личные диалоги и обычные группы пропускаются без дополнительных запросов; каждый такой чат добавляется в `skippedChats` (раздел 7) в виде типа и ID чата. Пропущенные по этому правилу чаты не являются сбоем и не попадают в `warnings`.
+### Step 1. Find the folder: `messages.getDialogFilters` (1 request)
 
-### Шаг 3 — Поиск по каждому чату: `messages.search` (1+ запрос на чат и ключевое слово)
+- The folder list is requested again for every search (there is no cache, section 6).
+- Folder names are compared using ordinal rules, ignoring case and surrounding whitespace. The name comes from `Title.text`. If several folders have the same name, the first one is used and a warning is logged.
+- Both regular (`DialogFilter`) and shared (`DialogFilterChatlist`) folders are supported. `DialogFilterDefault` ("All chats") has no name, so it cannot be found.
+- If the folder is not found, the tool returns `FolderNotFound` with the available folder names (folders without a name are left out), so the agent can try again.
 
-Параметры: `peer`, `q`, `filter = InputMessagesFilterEmpty`, `min_date`, `max_date` (Unix-секунды, UTC), `limit = 100`, `offset_id` для постраничной загрузки. Пагинация продолжается, пока страница полная и `offset_id` продвигается; останавливаемся на первой неполной странице или при достижении жёсткого лимита.
+### Step 2. Get the chats from the folder
 
-Поиск Telegram принимает одну строку запроса, не поддерживает OR и ищет по словам, а не по подстроке. Поэтому:
+- Chats are taken only from `include_peers` and `pinned_peers`, with duplicates removed by type and ID. The folder's dynamic rules are not applied, so chats included only by those rules are not searched. The dialog list is not requested.
+- Only channels and supergroups are kept, because message links can be built only for them (section 5, "Building message links"). Private dialogs and basic groups are skipped without any extra requests, and the type and ID of each one are added to `skippedChats` (section 7). Skipping these chats is not a failure, so they do not appear in `warnings`.
 
-- **`matchMode = any` (OR):** один поиск на каждую пару (чат, слово). Результаты объединяются и дедуплицируются по `(peerId, messageId)`.
-- **`matchMode = all` (AND):** один поиск на чат по одному слову (самому длинному; при равенстве — первому). Остальные слова проверяются локально по тексту (без учёта регистра, как подстрока). Так как серверный поиск пословный, а локальная проверка подстрочная, результаты могут немного отличаться от интерфейса Telegram; это указывается в описании tool'а.
-- Telegram индексирует текст сообщения вместе с подписями к медиа.
-- Запросы выполняются с ограниченным параллелизмом (по умолчанию 4, настраивается), общим на весь процесс — для всех одновременных поисков (см. раздел 6). `FLOOD_WAIT` до порога повторяет сам WTelegramClient; если ожидание превышает порог, чат пропускается и попадает в `warnings`, остальной результат возвращается.
-- Ответ поиска (`Messages_MessagesBase`) содержит `chats` и `users` для вернувшихся сообщений. Из них берутся `username` и id канала для ссылок, поэтому **дополнительные запросы не нужны**.
-- Сообщения без текста и без ссылок (только медиа) отбрасываются.
-- Защитная проверка периода: сообщения, чья дата всё же оказалась вне `[from, to]`, отбрасываются на клиенте. Теоретически сервер фильтрует по `min_date`/`max_date` сам, но надёжность этих параметров в `messages.search` не подтверждена (см. раздел 11), поэтому проверка стоит дёшево и не требует запросов.
+### Step 3. Search each chat: `messages.search` (1+ requests per chat and keyword)
 
-### Шаг 4 — Преобразование в DTO
+Parameters: `peer`, `q`, `min_date` and `max_date` (UTC, with the period extended by 1 second on each side so that messages at its edges are not lost), `limit = 100`, and `offset_id` for loading further pages. No message type filter is set. Pages are loaded as long as each one is full and `offset_id` keeps moving. Loading stops at the first incomplete page, or once one keyword has more than `MaxMatches` messages in a chat.
 
-Для каждого сообщения: текст, вложенные ссылки, ссылка на сообщение (раздел 5). Медиа игнорируется, ничего не скачивается.
+Telegram search takes a single query string, does not support OR, and matches words rather than substrings. Therefore:
 
-### Бюджет запросов (типично)
+- **`matchMode = any` (OR):** one search per chat and keyword. The results are combined, and duplicates are removed by `(peerId, messageId)`.
+- **`matchMode = all` (AND):** one search per chat, using a single keyword (the longest one, or the first of the longest if there are several). The other keywords are checked locally in the message text, as case-insensitive substrings. Because Telegram matches words and the local check matches substrings, the results may differ slightly from what the Telegram app shows. The tool description mentions this.
+- Telegram indexes message text, including media captions.
+- Chats are searched in parallel, up to the process-wide `Telegram:MaxParallelSearches` limit (see section 6). Keywords and pages within one chat are requested one after another. WTelegramClient itself retries after a `FLOOD_WAIT` up to its threshold; a longer wait counts as a chat failure.
+- If a chat fails because of a Telegram or network error, the remaining keywords are not searched in it, and the reason is added to `warnings` and the log. Messages found in that chat before the failure are still returned, as are the results from other chats. A 401 error stops the whole search with `NotAuthorized`.
+- The search response (`Messages_MessagesBase`) includes `chats` and `users` for the returned messages. The `username` and channel ID needed for links come from there, so **no extra requests are needed**.
+- Messages with neither text nor links (media only) are dropped.
+- Messages outside `[from, to]` (inclusive) are dropped by the server itself. This is needed because the requested period is one second wider on each side, and because it has not been confirmed that `min_date`/`max_date` work reliably in `messages.search` (section 10).
 
-| Случай | Запросы |
+### Step 4. Convert to DTOs
+
+Each message is converted to its text, the links it contains and a link to the message itself (section 5). Media is ignored and nothing is downloaded.
+
+### Typical number of requests
+
+| Case | Requests |
 |---|---|
-| N явно добавленных чатов, 1 слово, мало совпадений | 1 (папки) + N |
-| N явно добавленных чатов, K слов, `any` | 1 + N·K (+ постраничная загрузка) |
-| N явно добавленных чатов, K слов, `all` | 1 + N (+ постраничная загрузка) |
-| Следующие страницы выдачи агенту | **0** |
+| N explicitly added chats, 1 keyword, few matches | 1 (folders) + N |
+| N explicitly added chats, K keywords, `any` | 1 + N·K (+ further pages) |
+| N explicitly added chats, K keywords, `all` | 1 + N (+ further pages) |
+| Next result pages for the agent | **0** |
 
-Не используются: `messages.exportMessageLink` (запрос на каждое сообщение), `messages.getHistory` для сканирования, `messages.searchGlobal` (нельзя ограничить пользовательской папкой, потребовал бы лишней постраничной загрузки).
+The server does not use `messages.exportMessageLink` (one request per message), `messages.getHistory` for scanning, or `messages.searchGlobal` (it cannot be limited to a user's folder and would require loading extra pages).
 
-## 5. Извлечение данных
+## 5. Extracting data
 
-### Текст
+### Text
 
-`Message.message` как есть. Если агент задал `maxTextLength`, текст обрезается (без разрыва суррогатных пар) и выставляется `textTruncated = true`.
+`Message.message` is returned as is. If the agent sets `maxTextLength`, longer text is cut at the nearest whitespace at or before that length. If there is none, it is cut at exactly that length, but never in the middle of a surrogate pair. Truncated text has `textTruncated = true`.
 
-### Вложенные ссылки
+### Links in messages
 
-Собираются в порядке появления, без дубликатов, только абсолютные URL:
+Only absolute `http`/`https` URLs are collected, without duplicates. The link from the web page preview comes first, followed by links from the text in entity order:
 
-1. `MessageEntityUrl` → подстрока `Message.message` по `offset`/`length` (единицы UTF-16, совпадают с индексацией строк .NET).
-2. `MessageEntityTextUrl` → `url`.
-3. `MessageMediaWebPage` → `webpage.url` (только для настоящего `WebPage`, не `WebPageEmpty`/`WebPagePending`).
+1. `MessageMediaWebPage` → `webpage.url` (only for an actual `WebPage`, not `WebPageEmpty`/`WebPagePending`).
+2. `MessageEntityUrl` → the part of `Message.message` given by `offset`/`length` (in UTF-16 units, the same as .NET string indexes).
+3. `MessageEntityTextUrl` → `url`.
 
-Значения из `MessageEntityUrl` без схемы (например, `example.com`) нормализуются до `https://` + значение. Остальные entity (упоминания, хэштеги, команды бота) ссылками не считаются.
+`https://` is added to values without a scheme, such as `example.com`. Other entities (mentions, hashtags, bot commands) are not treated as links.
 
-### Построение ссылки (без обращений к API)
+### Building message links (no API requests)
 
-| Чат | Ссылка |
+| Chat | Link |
 |---|---|
-| Публичный канал/супергруппа (есть `username`) | `https://t.me/{username}/{messageId}` |
-| Приватный канал/супергруппа | `https://t.me/c/{channelId}/{messageId}` (`channelId` — это `Channel.id` из TL-объекта, без префикса `-100`) |
-| Супергруппа с топиками (форум), сообщение в топике | `https://t.me/{username}/{topicId}/{messageId}` или `https://t.me/c/{channelId}/{topicId}/{messageId}`; id топика из `MessageReplyHeader` (`forum_topic`, `reply_to_top_id` / `reply_to_msg_id`) |
-| Личный диалог, обычная группа | **ссылки нет → чат пропускается** (отражается в `skippedChats`) |
+| Public channel/supergroup (has a `username`) | `https://t.me/{username}/{messageId}` |
+| Private channel/supergroup | `https://t.me/c/{channelId}/{messageId}` (`channelId` is `Channel.id` from the TL object, without the `-100` prefix) |
+| Supergroup with topics (forum), message in a topic | `https://t.me/{username}/{topicId}/{messageId}` or `https://t.me/c/{channelId}/{topicId}/{messageId}`; the topic ID comes from `MessageReplyHeader` (`forum_topic`, `reply_to_top_id` / `reply_to_msg_id`) |
+| Private dialog, basic group | **no link, so the chat is skipped** (and listed in `skippedChats`) |
 
-Если у канала несколько username, берётся первый активный. Построение ссылки — чистая статическая функция в `TelegramClient` с unit-тестами.
+If a channel has several usernames, the first active one is used. Links are built by a pure static function in `TelegramClient`, covered by unit tests.
 
-## 6. Кэширование и состояние пагинации
+## 6. Caching and pagination state
 
-**Кэширования данных Telegram нет.** Каждый новый поиск заново читает список папок (1 запрос); список диалогов для динамических правил не запрашивается.
+**Telegram data is not cached.** Every new search reads the folder list again (1 request). The dialog list needed for dynamic rules is not requested.
 
-Единственное состояние — набор результатов одного поиска, нужный для пагинации (следующие страницы выдаются без новых запросов к Telegram). Это не кэш между поисками, а временное хранилище страниц. Поскольку оно хранит результаты взаимодействия с Telegram и нужно, чтобы не повторять запросы, **оно живёт в `TelegramClient`**, а не в `Tools`:
+The only state is the result set of each search, which is kept for pagination so that further pages need no new Telegram requests. It is temporary page storage and is never reused by other searches. Because it holds data received from Telegram and exists to avoid repeated requests, **it is kept in `TelegramClient`**, not in `Tools`:
 
-- Хранилище — внутренняя деталь `IMessageSearchService`: потокобезопасный словарь с sliding TTL 15 минут и лимитом 20 наборов.
-- Каждый поиск (`SearchInFolderAsync`) создаёт новый набор результатов и возвращает его `SearchId` — непредсказуемый случайный идентификатор (128 бит, например `Guid.NewGuid()` или криптографический random). `GetPageAsync(searchId, offset, pageSize)` находит набор по этому идентификатору, поэтому курсор, выданный агенту (`searchId + offset`), однозначно указывает на «его» поиск; страницы выдаются без обращений к Telegram.
-- Параллельные поиски (несколько агентов или несколько вызовов одновременно) независимы: у каждого свой `SearchId` и свой неизменяемый набор результатов, общего изменяемого состояния между ними нет. Словарь потокобезопасен, наборы после создания только читаются, поэтому `GetPageAsync` можно вызывать параллельно. Общий ресурс — один клиент Telegram: ограничение параллелизма запросов (раздел 4, шаг 3) действует **на весь процесс** (общий `SemaphoreSlim`), а не на каждый поиск, чтобы одновременные поиски не умножали нагрузку и не провоцировали `FLOOD_WAIT`.
-- Лимит в 20 наборов общий: при большом числе одновременных поисков самые старые наборы вытесняются, и их курсоры возвращают результат `CursorExpired`.
-- Для этапа Web API: идентификатор поиска нужно дополнительно привязывать к вызывающей стороне (пользователю/сессии MCP), чтобы чужой курсор не открывал результаты другого агента; в stdio-режиме агент один, привязка не нужна. In-memory хранилище корректно только для одного экземпляра сервера. Оно скрыто за внутренним интерфейсом внутри `TelegramClient`, который позже можно заменить на распределённую реализацию, не затрагивая `Tools`.
-- Sliding TTL (15 минут) и размер (20 наборов) фиксированы внутри `FolderSearchCache`.
+- The storage is an internal detail of `IMessageSearchService`: a thread-safe `FolderSearchCache` built on `MemoryCache`, with a 15-minute sliding TTL and a limit of 20 result sets. Both values are fixed in the code.
+- Each search (`SearchInFolderAsync`) creates a new result set and returns its `SearchId`, a random ID that cannot be guessed (`Guid.NewGuid()`). `pageSize` and `maxTextLength` are stored with the messages and apply to every page. `GetPageAsync(searchId, offset)` finds the result set by this ID, so a cursor given to the agent (`searchId + offset`) always points to its own search. Pages are returned without contacting Telegram.
+- Parallel searches, whether from several agents or several simultaneous calls, are independent: each has its own `SearchId` and its own immutable result set, and they share no mutable state. The storage is thread-safe and result sets are only read after they are created, so `GetPageAsync` can be called in parallel. What the searches do share is the single Telegram client. For this reason, the parallelism limit (section 4, step 3) applies to **the whole process** (a shared `SemaphoreSlim`) rather than to each search, so that simultaneous searches do not multiply the load and trigger `FLOOD_WAIT`.
+- The limit of 20 result sets is shared by all searches. When it is reached, the least recently used sets are removed, and their cursors return `CursorExpired`.
 
-## 7. Контракт MCP tool'а
+## 7. MCP tool contract
 
-### Tool `search_folder_messages`
+### The `search_folder_messages` tool
 
-Описание (видит агент, на английском): *Searches messages in explicitly added or pinned chats of a Telegram folder by keywords within a period. Chats included only by folder rules are not searched. Returns links to messages, their text and links contained in them. Media is not returned. Private dialogs and basic groups are not searched and are listed in skippedChats. Chats whose search failed are listed in warnings. complete is true only if every searched chat succeeded and the result was not truncated by the match limit; skipped chats do not affect it. Telegram server search is word-based; all-mode uses local substring checking.*
+Description (shown to the agent): *Searches messages in explicitly added or pinned chats of a Telegram folder by keywords within a period. Chats included only by folder rules are not searched. Returns links to messages, their text and links contained in them. Media is not returned. Private dialogs and basic groups are not searched and are listed in skippedChats. Chats whose search failed are listed in warnings. complete is true only if every searched chat succeeded and the result was not truncated by the match limit; skipped chats do not affect it. Telegram server search is word-based; all-mode uses local substring checking.*
 
-#### Вход
+Annotations: `readOnly = true`, `destructive = false`, `idempotent = false`, `openWorld = true`.
 
-| Параметр | Тип | Обязателен | По умолчанию | Описание |
+#### Input
+
+All parameters are optional in the JSON schema. Whether a parameter is required depends on `cursor`, and this is checked when the tool is called.
+
+| Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `folder` | string | да (если не задан `cursor`) | — | Название папки Telegram (без учёта регистра). |
-| `keywords` | string[] | да (если не задан `cursor`) | — | 1–10 непустых слов/фраз. |
-| `matchMode` | `"any"` \| `"all"` | нет | `"any"` | `any` — хотя бы одно слово; `all` — все слова. |
-| `from` | string (ISO 8601) | да (если не задан `cursor`) | — | Начало периода, включительно. Без смещения → UTC. |
-| `to` | string (ISO 8601) | нет | сейчас | Конец периода, включительно. |
-| `pageSize` | int | нет | 20 | 1–100. |
-| `maxTextLength` | int | нет | без ограничения | Если задан (≥ 1), текст сообщения обрезается до этой длины. |
-| `cursor` | string | нет | — | Непрозрачный курсор из предыдущего ответа. Если задан, остальные параметры поиска игнорируются, кроме `pageSize` и `maxTextLength`. |
+| `folder` | string | yes (unless `cursor` is set) | — | Telegram folder name (case and surrounding whitespace are ignored). |
+| `keywords` | string[] | yes (unless `cursor` is set) | — | 1–10 non-empty words or phrases; surrounding whitespace is removed. |
+| `matchMode` | `"any"` \| `"all"` | no | `"any"` | `any`: at least one keyword; `all`: every keyword. Case is ignored. |
+| `from` | string | yes (unless `cursor` is set) | — | Start of the period in UTC, inclusive, strictly in the `yyyy-MM-ddTHH:mm:ssZ` format. |
+| `to` | string | no | now | End of the period in UTC, inclusive, in the same format. |
+| `pageSize` | int | no | `Tools:DefaultPageSize` (20) | 1–100. Applies to every page of the search. |
+| `maxTextLength` | int | no | no limit | If set (≥ 1), message text is truncated to this length in UTF-16 units (section 5). Applies to every page of the search. |
+| `cursor` | string | no | — | Opaque cursor from the previous response. If set, the values of all other parameters are ignored, including `pageSize` and `maxTextLength`. |
 
-Валидация: `from ≤ to`; неизвестный `matchMode`; пустые ключевые слова отклоняются. Ошибки валидации возвращаются как ошибки tool'а (`isError = true`) с понятным сообщением.
+Validation covers the limits in the table and `from ≤ to`. All errors found are returned in one `InvalidArguments` message, separated by `; `. `ToolArgumentTypeFilter` checks the JSON types of the arguments before the tool is called, even when `cursor` is set. An integer passed as a string is accepted.
 
-#### Выход (структурированный JSON, также сериализуется как текстовый content)
+#### Output (structured JSON, also serialized as text content)
 
 ```json
 {
@@ -191,87 +208,91 @@ TelegramMcp.CLI  ──►  TelegramMcp.Tools  ──►  TelegramMcp.TelegramCl
 }
 ```
 
-- Сортировка по `date` по убыванию, при равенстве — по `link`.
-- `totalFound` — число сообщений в сохранённом наборе результатов (до разбиения на страницы).
-- `truncated = true` означает, что достигнут жёсткий лимит `MaxMatches` (по умолчанию 1000) и более старые совпадения не загружены; агенту стоит сузить период.
-- `warnings` содержит только сбои поиска: чат, поиск по которому не выполнен или прерван из-за ошибки Telegram/сети.
-- `skippedChats` — чаты папки, исключённые правилами поиска без обращения к Telegram (личные диалоги и обычные группы, для которых нельзя построить ссылку на сообщение). Каждый элемент — тип и ID чата (например, `InputPeerChat 123`); названия чатов пока не возвращаются. Пустой массив, если таких чатов нет.
-- `complete = true`, только если поиск по всем чатам, входящим в область поиска, завершён без сбоев и результаты не ограничены `MaxMatches`. Иначе `complete = false`: если есть `warnings` или достигнут `MaxMatches`. Поэтому `truncated = true` всегда означает `complete = false`; `complete = false` не обязательно означает `truncated = true`. Чаты из `skippedChats` не входят в область поиска и не влияют на `complete`.
-- `complete`, `warnings` и `skippedChats` сохраняются вместе с набором результатов и возвращаются на каждой странице.
-- На последней странице `nextCursor` отсутствует. Курсор — `searchId:offset`; результат `CursorExpired` из `TelegramClient` → ошибка `CursorExpired` с просьбой повторить поиск.
+- Messages are sorted by `date`, newest first, and then by `link` if the dates are equal.
+- `totalFound` is the number of messages in the stored result set, before it is split into pages.
+- `truncated = true` means that the hard limit `MaxMatches` (1000 by default) was reached and older matches were dropped. The agent should use a shorter period.
+- `warnings` contains only search failures: chats where the search did not run or was interrupted by a Telegram or network error. There is at most one entry per chat.
+- `skippedChats` lists the folder's chats that the search rules exclude without contacting Telegram: private dialogs and basic groups, for which message links cannot be built. Each item is the chat type and ID (for example, `InputPeerChat 123`); chat names are not returned. The array is empty if there are no such chats.
+- `complete = true` only if every searched chat was processed without failures and the results were not cut off by `MaxMatches`. If there are `warnings` or `MaxMatches` was reached, `complete = false`. So `truncated = true` always means `complete = false`, but not the other way around. Chats in `skippedChats` are not part of the search and do not affect `complete`.
+- `complete`, `warnings` and `skippedChats` are stored with the result set and returned on every page.
+- The last page has no `nextCursor`. The cursor format is `searchId:offset`.
 
-#### Ошибки (ошибки tool'а, `isError = true`, короткий понятный текст, без стек-трейсов)
+#### Errors (tool errors with `isError = true` and a short, clear message without stack traces)
 
-| Код | Когда |
+| Code | When |
 |---|---|
-| `NotAuthorized` | Нет валидной сессии. Сообщение: сначала выполните `TelegramMcp --auth ...`. |
-| `SessionUnavailable` | Файл сессии не удалось открыть: скорее всего, он занят другим процессом. Сообщение: остановите другие процессы TelegramMcp и повторите поиск. В лог пишется предупреждение с исходной ошибкой. Коды ошибок ОС не анализируются, чтобы поведение не зависело от платформы. |
-| `FolderNotFound` | Содержит список доступных названий папок. |
-| `InvalidArguments` | Ошибка валидации, в том числе неверный JSON-тип аргумента; в сообщении названы неверные аргументы. |
-| `CursorExpired` | Неизвестный/истёкший курсор или курсор, указывающий за конец результатов; причина названа в сообщении. |
-| `TelegramError` | Сбой Telegram/сети, который не позволяет сформировать осмысленный результат (очищенное сообщение). Сбой отдельного чата не завершает весь вызов ошибкой: чат пропускается, причина добавляется в `warnings` и пишется в лог, а ответ возвращается с `complete = false`. После первой ошибки остальные ключевые слова в этом чате не ищутся. Если сбоем закончился поиск во всех чатах и ничего не найдено, возвращается `TelegramError`. |
+| `NotAuthorized` | The session file does not exist, the session has no authorized user, or Telegram returned 401. The message says to run `TelegramMcp --auth ...` first. |
+| `SessionUnavailable` | The session file could not be opened, most likely because another process is using it. The message says to stop other TelegramMcp processes and repeat the search. A warning with the original error is logged. OS error codes are not examined, so that the behavior does not depend on the platform. |
+| `FolderNotFound` | There is no folder with this name. The message lists the available folder names. |
+| `InvalidArguments` | Validation failed, including a wrong JSON type. The message names the invalid arguments. |
+| `CursorExpired` | The cursor is unknown, has expired, has an invalid format or points past the end of the results. The message gives the reason and asks to repeat the search. |
+| `TelegramError` | Telegram or the network failed while connecting or reading folders; the search failed in every chat and nothing was found; `ApiId`/`ApiHash` is invalid (the message says so); or an unexpected error occurred. The message contains no sensitive details, and the cause is logged (except for invalid settings). A failure in only some of the chats is not an error (section 4, step 3): the response is returned with `complete = false`. |
+| `InternalError` | The service returned an invalid result (a bug in the server code). |
 
-Отмена запроса клиентом или его отключение (закрытие stdin) прерывает поиск: уже отправленные запросы к Telegram завершаются, новые не начинаются. В лог пишется отмена, а не сбой.
+If the client cancels the request or disconnects, the search stops (section 3). This is logged as `TelegramSearchCanceled` at the `Information` level, not as a failure.
 
-Секреты (`api_id`, `api_hash`, телефон, содержимое сессии) не должны попадать ни в ответы tool'а, ни в логи.
+Secrets (`api_id`, `api_hash`, phone number, session contents) must not appear in tool responses or logs.
 
-## 8. Интерфейсы (ориентир)
+## 8. Interfaces
 
 `TelegramClient`:
 
 ```csharp
-public interface IMessageSearchService
+public interface IMessageSearchService : IDisposable
 {
     // New search: loads all matches from Telegram, stores the result set and returns the first page.
-    Task<FolderSearchResult> SearchInFolderAsync(FolderSearchRequest request, CancellationToken ct);
+    Task<FolderSearchResult> SearchInFolderAsync(FolderSearchRequest request, CancellationToken cancellationToken);
 
     // Next pages of an existing search, identified by SearchId; no Telegram requests.
     // Returns CursorExpired if the id is unknown or expired, CursorOutOfRange if the offset is past the last message.
-    Task<FolderSearchResult> GetPageAsync(string searchId, int offset, int pageSize, CancellationToken ct);
+    Task<FolderSearchResult> GetPageAsync(string searchId, int offset, CancellationToken cancellationToken);
 }
 
 public sealed record FolderSearchRequest(
     string FolderTitle, IReadOnlyList<string> Keywords, MatchMode MatchMode,
-    DateTimeOffset From, DateTimeOffset To, int PageSize, int MaxMatches);
+    DateTimeOffset From, DateTimeOffset To, int PageSize, int MaxMatches, int? MaxTextLength = null);
 
 public sealed record FolderSearchPage(
     string SearchId, int TotalFound, int Offset, IReadOnlyList<FoundMessage> Messages,
-    IReadOnlyList<string> Warnings, IReadOnlyList<string> SkippedChats, bool Truncated, bool Complete);
+    IReadOnlyList<string> Warnings, IReadOnlyList<string> SkippedChats, bool Truncated, bool Complete,
+    int? MaxTextLength = null);
 
 public sealed record FoundMessage(
     string Link, string ChatTitle, DateTimeOffset Date, string Text, IReadOnlyList<string> Links);
+
+public interface ITelegramClientWrapper : IDisposable
+{
+    (TelegramSettingsError Error, string? Description) ValidateSettings();
+    bool IsAuthorized();
+    Task ConnectAsync();
+    Task<Messages_DialogFilters> GetDialogFiltersAsync();
+    Task<Messages_MessagesBase> SearchMessagesAsync(
+        InputPeer peer, string query, DateTime minDate, DateTime maxDate, int offsetId, int limit);
+}
 ```
 
-Ожидаемые ошибки поиска и пагинации возвращаются в `FolderSearchResult`: статус, страница при успехе и данные ошибки (например, `AvailableFolders`). Внутренние компоненты (за интерфейсами там, где есть ввод-вывод Telegram, чтобы можно было мокать): провайдер папок, резолвер «папка → чаты», поисковик сообщений, хранилище наборов результатов, `MessageLinkHelper` (чистый).
+Expected search and pagination errors are returned in `FolderSearchResult`, which contains the status, the page on success, and error details such as `AvailableFolders`. All search logic is in `MessageSearchService`. Its internal helpers are `FolderSearchCache` (result sets) and `MessageLinkHelper` (links).
 
-`Tools`: класс `TelegramTools` с `[McpServerToolType]` и единственным методом `[McpServerTool(Name = "search_folder_messages")]`; валидация аргументов, формирование и разбор `cursor` (`searchId:offset`), усечение текста по `maxTextLength`, маппинг результатов и ошибок внешних библиотек в ответ MCP; `ToolsOptions` (`MaxMatches`, размер страницы по умолчанию). Состояния и обращений к Telegram в `Tools` нет.
+`Tools` contains:
 
-## 9. План тестирования
+- `TelegramTools`, a class marked `[McpServerToolType]` with a single `[McpServerTool(Name = "search_folder_messages")]` method. Argument validation, creating and parsing the `cursor` (`searchId:offset`), truncating text to `maxTextLength`, and converting results and errors to MCP responses are also done in this project.
+- `ToolArgumentTypeFilter`, which checks the JSON types of arguments.
+- `ToolsOptions` (`MaxMatches` and the default page size).
 
-- Unit-тесты на MSTest. Тестовые проекты называются по имени тестируемого проекта с суффиксом `.Tests`: `TelegramMcp.TelegramClient.Tests`, `TelegramMcp.Tools.Tests` (при необходимости `TelegramMcp.CLI.Tests`); каждый проект тестирует только свой проект. Проекты используют `MSTest.Sdk` и работают в режиме Microsoft.Testing.Platform, в котором тесты собираются в исполняемый файл (`OutputType` = `Exe`). Запуск — `dotnet test` или прямой запуск собранного exe.
-  - `TelegramMcp.TelegramClient.Tests`:
-    - `MessageLinkHelper`: публичные/приватные/форумные ссылки, случаи без ссылки, entity Url / TextUrl / WebPage, UTF-16 смещения с эмодзи, дедупликация и нормализация.
-    - Разворачивание папок: явные и с флагами, исключения.
-    - Объединение `any`/`all`, локальная AND-фильтрация, дедупликация.
-    - Страницы результатов и истечение `SearchId`; `Complete` при сбое отдельного чата и при достижении `MaxMatches`; пропущенные по правилам чаты попадают в `SkippedChats` и не влияют на `Complete`.
-  - `TelegramMcp.Tools.Tests`:
-    - Цикл курсора и усечение текста.
-    - Валидация аргументов и маппинг ошибок.
-- Ввод-вывод Telegram подменяется через интерфейсы; реальной сети в тестах нет.
-- Ручной smoke-тест (описать в README) через MCP-клиент на реальном аккаунте.
+`Tools` keeps no state and does not contact Telegram itself.
 
-## 10. План реализации
+## 9. Testing
 
-1. Создать `TelegramMcp.Tools` и тестовые проекты `TelegramMcp.TelegramClient.Tests` и `TelegramMcp.Tools.Tests`; настроить ссылки `CLI → Tools → TelegramClient`; обновить `src\TelegramMcp.slnx`.
-2. `TelegramClient`: DTO, простой options-объект, неинтерактивная конфигурация клиента внутри `IMessageSearchService`, построитель и экстрактор ссылок с тестами.
-3. `TelegramClient`: провайдер папок, разворачивание папок, поисковик, хранилище наборов результатов, `IMessageSearchService` (`SearchInFolderAsync`, `GetPageAsync`).
-4. `Tools`: класс tool'а, валидация, кодирование курсора, усечение текста, маппинг ошибок.
-5. `CLI`: подключение режима сервера (stdio, файловое логирование без вывода в stderr, полное перенаправление лога `WTelegram` в `ILogger`); заменить заглушку «not implemented».
-6. README: запуск в режиме сервера, пример конфигурации MCP-клиента, замечание про один процесс на сессию.
+The tests use MSTest (`MSTest.Sdk`, Microsoft.Testing.Platform) and are built as executables. Run them with `dotnet test` or start the built file directly. The tests never access the real network.
 
-## 11. Что проверить при реализации
+- **`TelegramMcp.TelegramClient.Tests`, `TelegramMcp.Tools.Tests`** are unit tests, and each project tests only its own target project. Telegram is replaced with mocks of the wrappers (NSubstitute).
+- **`TelegramMcp.CLI.IntegrationTests`** runs the built CLI as a separate process, both with `--auth` and in server mode with a real MCP client. The tests check responses, stdout, stderr, the exit code and the log.
+  - The Telegram wrapper is replaced with a mock inside the CLI process by a startup hook (`DOTNET_STARTUP_HOOKS`) from `TelegramMcp.CLI.IntegrationTests.Fakes`. The production code contains nothing specific to this.
+  - The CLI runs from a copy without the session file, so a test cannot reach a real account. The copies and test files are kept in `cli-runs` in the test build folder and deleted after the run.
+  - The tests start `TelegramMcp.exe`, so they run only on Windows.
+- The manual smoke test with an MCP client and a real account is described in the README ("Manual smoke test").
 
-- Точный тип `DialogFilter.title` и сигнатура `Messages_Search` (generic) в WTelegramClient 4.4.12.
-- Надёжность `min_date`/`max_date` в `messages.search` (клиентская перепроверка остаётся как страховка).
-- Получение id топика для ссылок в текущем layer TL.
-- Достаточно ли `ModelContextProtocol.Core` для `Tools` (атрибуты `McpServerTool*`) без подтягивания hosting; если нет — искать способ сохранить границы из 2.3.
+## 10. Not verified
+
+- Whether `min_date`/`max_date` work reliably in `messages.search` (the server's own period check is a safeguard).
+- Whether detailed WTelegramClient logs are free of secrets.

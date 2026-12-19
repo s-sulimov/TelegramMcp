@@ -78,7 +78,7 @@ dotnet run --project src\TelegramMcp.CLI
 ```
 
 Or run the published `TelegramMcp.exe` executable. Configure the Telegram application
-through `Telegram__ApiId`, `Telegram__ApiHash`, and `Telegram__Phone` as needed.
+through `Telegram__ApiId` and `Telegram__ApiHash`. The phone number is needed only for `--auth`.
 The server reads the same `telegram.session` file used by `--auth`.
 
 To fetch the next page, call `search_folder_messages` with the previous response's
@@ -101,8 +101,7 @@ Example MCP client configuration:
       "args": [],
       "env": {
         "Telegram__ApiId": "<api_id>",
-        "Telegram__ApiHash": "<api_hash>",
-        "Telegram__Phone": "+12025550156"
+        "Telegram__ApiHash": "<api_hash>"
       }
     }
   }
@@ -119,6 +118,36 @@ arguments. Do not commit real credentials or `telegram.session` to source contro
 > Ensure `Telegram:ApiHash` is the 32-character hexadecimal hash from Telegram; an invalid
 > value cannot be used to open the session. Surrounding whitespace is removed automatically;
 > other invalid values must be replaced with the hash issued by Telegram.
+
+## Manual smoke test
+
+The automated tests replace Telegram with a mock. Before a release or after a WTelegramClient update,
+check the server against a real account.
+
+Prepare a Telegram folder with explicitly added chats: a public channel, a private channel and a supergroup
+with topics. In each of them, pick a recent text message and note a word from it and the message date.
+
+1. Run `--auth` as described in [Authorization workflow](#authorization-workflow), then connect the server
+   to an MCP client using the configuration above.
+2. Call `search_folder_messages` for each noted word, with a period that includes the message:
+
+   ```json
+   {
+     "folder": "<folder title>",
+     "keywords": ["<word>"],
+     "from": "2026-01-01T00:00:00Z",
+     "to": "2026-01-31T23:59:59Z"
+   }
+   ```
+
+   The message is in the response, `warnings` is empty, and `link` opens that message in Telegram.
+3. Repeat one of the searches with a period that does not include the message. The message is not in the response.
+4. Repeat a search that finds several messages with `"pageSize": 1`, then call the tool with only `cursor` set
+   to the returned `nextCursor`. The second response contains the next message and the same `totalFound`.
+5. Search in a folder that does not exist. The tool returns the `FolderNotFound` error with the available folder titles.
+6. Disconnect the MCP client. The `TelegramMcp` process exits.
+7. Open the latest file in `logs\`. It contains no unexpected errors and no `api_hash`, phone number,
+   verification code or password.
 
 ## License
 
