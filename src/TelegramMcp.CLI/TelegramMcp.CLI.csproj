@@ -32,4 +32,20 @@
     <ProjectReference Include="..\TelegramMcp.Tools\TelegramMcp.Tools.csproj" />
   </ItemGroup>
 
+  <!-- Runs after publishing with -p:CreatePublishArchive=true.
+       The files are listed by name so that telegram.session and logs never get into the archive. -->
+  <Target Name="CreatePublishArchive" AfterTargets="Publish" Condition="'$(CreatePublishArchive)' == 'true'">
+    <PropertyGroup>
+      <PublishArchiveContentDir>$(IntermediateOutputPath)publish-archive\</PublishArchiveContentDir>
+      <PublishArchivePath>$(OutputPath)$(AssemblyName)-$(RuntimeIdentifier).zip</PublishArchivePath>
+    </PropertyGroup>
+    <ItemGroup>
+      <PublishArchiveFile Include="$(PublishDir)$(PublishedSingleFileName);$(PublishDir)appsettings.json;$(PublishDir)README.md" />
+    </ItemGroup>
+
+    <RemoveDir Directories="$(PublishArchiveContentDir)" />
+    <Copy SourceFiles="@(PublishArchiveFile)" DestinationFolder="$(PublishArchiveContentDir)" />
+    <ZipDirectory SourceDirectory="$(PublishArchiveContentDir)" DestinationFile="$(PublishArchivePath)" Overwrite="true" />
+  </Target>
+
 </Project>
