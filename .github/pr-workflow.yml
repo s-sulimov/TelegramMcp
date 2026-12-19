@@ -1,0 +1,37 @@
+name: PR
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and test
+    # The integration tests start TelegramMcp.exe, so they need Windows.
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      # global.json selects the SDK; the projects target .NET 10, so the tests also need its runtime.
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore src/TelegramMcp.slnx
+
+      - name: Build
+        run: dotnet build src/TelegramMcp.slnx --configuration Release --no-restore
+
+      # Uses the output of the Build step.
+      - name: Test
+        run: dotnet test --solution src/TelegramMcp.slnx --configuration Release --no-build
