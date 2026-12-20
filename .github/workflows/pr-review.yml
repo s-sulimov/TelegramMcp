@@ -73,30 +73,6 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # The review skills come from the default branch, so a pull request cannot change
-      # the instructions of its own review.
-      - name: Checkout review skills from the default branch
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          path: .review-kit
-          sparse-checkout: .agents/skills
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Move review skills out of the working copy
-        shell: pwsh
-        run: |
-          $target = Join-Path $env:RUNNER_TEMP 'review-skills'
-          $source = '.review-kit/.agents/skills'
-          if (-not (Test-Path "$source/pr-review/SKILL.md")) {
-            # Only until the skills reach the default branch for the first time.
-            Write-Output "::warning::The default branch has no review skills yet, so the pull request's own copy is used."
-            $source = '.agents/skills'
-          }
-          Copy-Item -Path $source -Destination $target -Recurse
-          Remove-Item -Path '.review-kit' -Recurse -Force
-
       - name: Review with Claude
         id: claude
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
@@ -110,12 +86,15 @@ jobs:
             REPOSITORY: ${{ github.repository }}
             PR NUMBER: ${{ steps.pr.outputs.number }}
 
-            Review this pull request by following the skill in
-            `${{ runner.temp }}/review-skills/pr-review/SKILL.md`, together with the files it refers to.
-            Use that copy, not the `.agents` folder of the working directory: the pull request may
-            change the latter, and those changes are part of what you review.
-
             The head commit of the pull request is checked out in the working directory.
+            Review this pull request by following the skill in `.agents/skills/pr-review/SKILL.md`,
+            together with the files it refers to.
+
+            On pull request events the action replaces AGENTS.md, CLAUDE.md and `.claude/` with the
+            base branch's versions, and keeps the pull request's versions under `.claude-pr/`.
+            If `.claude-pr/` exists, read the project conventions from there: the pull request's
+            versions are the ones that apply.
+
             Return the review as structured output. A later step publishes it on the pull request.
           claude_args: |
             --model ${{ vars.CLAUDE_REVIEW_MODEL || 'sonnet' }}
