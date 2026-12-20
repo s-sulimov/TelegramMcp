@@ -161,6 +161,7 @@ jobs:
             $comment
           })
 
+          # Returns 'ok', 'unprocessable' for HTTP 422 or 'failed' for any other error.
           # The event is always COMMENT: the review never approves or blocks the pull request.
           function Publish-Review([string] $Body, [object[]] $InlineComments) {
             $payload = [ordered]@{
@@ -169,14 +170,26 @@ jobs:
               body      = $Body
               comments  = $InlineComments
             } | ConvertTo-Json -Depth 5
-            $payload | gh api "repos/$($env:GITHUB_REPOSITORY)/pulls/$($env:PR_NUMBER)/reviews" --method POST --input - | Out-Null
-            return $LASTEXITCODE -eq 0
+            $output = $payload | gh api "repos/$($env:GITHUB_REPOSITORY)/pulls/$($env:PR_NUMBER)/reviews" --method POST --input - 2>&1
+            if ($LASTEXITCODE -eq 0) { return 'ok' }
+            $output | ForEach-Object { Write-Host "$_" }
+            if ("$output" -match 'HTTP 422') { return 'unprocessable' } else { return 'failed' }
           }
 
-          if (Publish-Review $review.summary $comments) { exit 0 }
+          $result = Publish-Review $review.summary $comments
+          if ($result -eq 'ok') { exit 0 }
 
-          # GitHub rejects the whole review when a comment points outside the diff.
-          Write-Output "::warning::GitHub rejected the inline comments, so they are posted in the summary."
+          # GitHub answers 422 for the whole review when a comment points outside the diff.
+          # Any other error, or a review without inline comments, has nothing to move.
+          if ($result -ne 'unprocessable' -or $comments.Count -eq 0) {
+            Write-Output "::error::GitHub did not accept the review."
+            exit 1
+          }
+
+          Write-Output "::warning::GitHub rejected the inline comment positions, so the comments are posted in the summary."
           $moved = foreach ($c in $comments) { "**$($c.path):$($c.line)**`n`n$($c.body)" }
           $body = (@($review.summary, '---', '**Comments that could not be placed on lines:**') + $moved) -join "`n`n"
-          if (-not (Publish-Review $body @())) { exit 1 }
+          if ((Publish-Review $body @()) -ne 'ok') {
+            Write-Output "::error::GitHub did not accept the review."
+            exit 1
+          }
