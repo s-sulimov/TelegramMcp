@@ -10,3 +10,4 @@ The project structure and the rules that must not be broken are described in [AR
 - Name test methods `MethodUnderTest_Condition_ExpectedBehavior`, for example `SearchInFolderAsync_WhenMaxMatchesExceeded_StopsTelegramPaging`.
 - Separate the sections of every test method with `// Arrange`, `// Act` and `// Assert` comments. Leave out `// Arrange` when there is nothing to arrange. Use a single `// Act & Assert` comment when the assertion runs the action itself, for example `Assert.ThrowsExactly`.
 - Keep scripts and prompts out of the pipeline files in `.github/workflows`: put scripts in `scripts` and prompts in `.agents/prompts`. A step only runs a single command or passes parameters and the path of the prompt.
+- To review code locally, follow [the local review skill](.agents/skills/local-review/SKILL.md). Review the whole project only when the user asks for it. Review the changes of the current branch when the user asks for it, and before you create a pull request.
