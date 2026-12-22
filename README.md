@@ -81,7 +81,7 @@ On 64-bit Windows (x64), the files are in `src\TelegramMcp.CLI\bin\Release\net10
 
 - `TelegramMcp.exe`
 - `appsettings.json`
-- `README.md`, the [user guide](docs/users/README.md)
+- `README.md`, the [user guide](src/TelegramMcp.CLI/USER_GUIDE.md)
 
 On other platforms, the folder has the platform name instead of `win-x64`.
 

@@ -18,7 +18,7 @@
     <None Update="appsettings.Development.json"
           CopyToOutputDirectory="PreserveNewest" Condition="'$(Configuration)' == 'Debug'" />
     <None Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
-    <None Include="..\..\docs\users\README.md" Link="README.md" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="USER_GUIDE.md" TargetPath="README.md" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
