@@ -4,25 +4,36 @@ Review the changes for each of these areas.
 
 ## Architecture and design
 
-Responsibilities, coupling, abstractions, and fit with the existing structure.
+If the pull request adds or changes code, follow
+[the architecture and design skill](../../pr-review-architecture-design/SKILL.md)
+and include its findings in this review.
 
 ## Code style
 
-Consistency with the project's conventions, and idiomatic code.
+If the pull request adds or changes code, follow
+[the code style skill](../../pr-review-code-style/SKILL.md)
+and include its findings in this review.
 
 ## Security
 
-Vulnerabilities, input validation, secrets, and unsafe APIs.
+If the pull request changes code, dependencies, configuration or CI, follow
+[the security skill](../../pr-review-security/SKILL.md)
+and include its findings in this review.
 
 ## Correctness
 
-Logic errors, edge cases, error handling, concurrency, and resource handling.
+If the pull request adds or changes code, follow
+[the correctness skill](../../pr-review-correctness/SKILL.md)
+and include its findings in this review.
 
 ## Performance
 
-Needless allocations, blocking calls, and inefficient algorithms.
+If the pull request adds or changes code, follow
+[the performance skill](../../pr-review-performance/SKILL.md)
+and include its findings in this review.
 
-## Unit tests
+## Tests
 
-- Cases the changed code needs but the tests miss.
-- Tests that are wrong, assert too little, or could pass with broken code.
+If the pull request adds or changes code or tests, follow
+[the test skill](../../pr-review-tests/SKILL.md)
+and include its findings in this review.
