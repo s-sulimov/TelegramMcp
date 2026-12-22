@@ -1,9 +1,17 @@
 name: PR Review
 
 on:
-  pull_request:
-    # ready_for_review: a draft gets its first review once it is marked ready.
-    types: [opened, synchronize, reopened, ready_for_review]
+  # pr-workflow.yml calls this workflow once the build and the tests have passed.
+  workflow_call:
+    inputs:
+      pr_number:
+        description: "Pull request number to review"
+        required: true
+        type: number
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
+  # A manual run does not wait for the build.
   workflow_dispatch:
     inputs:
       pr_number:
@@ -11,23 +19,16 @@ on:
         required: true
         type: number
 
-# One review per pull request at a time: a newer push cancels the review of the older commit.
+# One review per pull request at a time: a newer one cancels the review of the older commit.
 concurrency:
-  group: claude-pr-review-${{ github.event.pull_request.number || inputs.pr_number }}
+  group: claude-pr-review-${{ inputs.pr_number }}
   cancel-in-progress: true
 
 jobs:
   # Claude reviews with a read-only token and returns the review as structured output.
   review:
-    # Skip drafts, pull requests from forks and pull requests opened by bots such as Dependabot:
-    # forks and Dependabot get no repository secrets, and the action refuses bot actors.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (!github.event.pull_request.draft &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        github.event.pull_request.user.type != 'Bot')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
       pull-requests: read
@@ -40,7 +41,7 @@ jobs:
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          PR_NUMBER: ${{ inputs.pr_number }}
         shell: pwsh
         run: |
           $json = gh pr view $env:PR_NUMBER --repo $env:GITHUB_REPOSITORY --json number,state,isDraft,headRefOid,isCrossRepository
@@ -103,7 +104,7 @@ jobs:
             Return the review as structured output. A later step publishes it on the pull request.
           claude_args: |
             --model ${{ vars.CLAUDE_REVIEW_MODEL || 'sonnet' }}
-            --max-turns 60
+            --max-turns 150
             --permission-mode dontAsk
             --allowedTools "Read,Glob,Grep,Bash(gh pr view *),Bash(gh pr diff *),Bash(gh api repos/${{ github.repository }}/pulls/${{ steps.pr.outputs.number }}/comments *),Bash(gh api repos/${{ github.repository }}/pulls/${{ steps.pr.outputs.number }}/reviews *)"
             --json-schema '{"type":"object","additionalProperties":false,"required":["summary","comments"],"properties":{"summary":{"type":"string"},"comments":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["path","line","body"],"properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1},"start_line":{"type":"integer","minimum":1},"body":{"type":"string"}}}}}}'

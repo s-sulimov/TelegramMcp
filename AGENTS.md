@@ -1,9 +1,11 @@
 # Code conventions
 
+The project structure and the rules that must not be broken are described in [ARCHITECTURE.md](docs/ARCHITECTURE.md), and the server behavior in [SPEC.md](docs/SPEC.md). Read the first before changing the structure, and the relevant sections of the second before changing the behavior.
+
 - Start method names with a verb, except for extension and test methods.
 - Avoid nested ternary operators; use explicit control flow for multi-branch decisions.
 - Avoid nested conditionals, loops, tries etc. Prefer guard clauses and flat control flow over nested conditionals.
 - Use domain-specific names for variables, parameters, types, and methods; avoid vague placeholders when a clearer name exists.
-- In application projects that are not packaged as NuGet libraries, expose types and members publicly only when another non-test project consumes them; internal test-only use must rely on InternalsVisibleTo.
+- Give types and members the lowest visibility that production code needs, and never raise it for tests. Test `private` members through the `internal` and `public` members that use them. The full rule is in section 4 of [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Name test methods `MethodUnderTest_Condition_ExpectedBehavior`, for example `SearchInFolderAsync_WhenMaxMatchesExceeded_StopsTelegramPaging`.
 - Separate the sections of every test method with `// Arrange`, `// Act` and `// Assert` comments.

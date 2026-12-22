@@ -14,43 +14,7 @@ Constraints:
 
 ## 2. Solution structure and dependencies
 
-```
-TelegramMcp.CLI  ──►  TelegramMcp.Tools  ──►  TelegramMcp.TelegramClient
-```
-
-References go in one direction only. `CLI` references only `Tools` directly and gets `TelegramClient` transitively. The `--auth` command is needed only by `CLI`, which uses `IAuthorizationService` from `TelegramClient` through that transitive reference. Dependencies for both modes are registered in `Tools` (section 2.2).
-
-| Project | Responsibility | Key dependencies |
-|---|---|---|
-| `TelegramMcp.TelegramClient` | All communication with Telegram (WTelegramClient) and storage of result sets. Knows nothing about MCP or the transport. Returns plain DTOs. | `WTelegramClient`, `Microsoft.Extensions.Caching.Memory`, `Microsoft.Extensions.Logging.Abstractions` |
-| `TelegramMcp.Tools` | MCP tool definition, input validation, pagination cursor encoding, text truncation, conversion of DTOs to MCP responses, dependency registration. Stateless, with no host or transport code (see 2.3). | `ModelContextProtocol.Core`, `Microsoft.Extensions.DependencyInjection.Abstractions`, `TelegramMcp.TelegramClient` |
-| `TelegramMcp.CLI` | Host: configuration, logging, the `--auth` command, the MCP stdio transport. No search logic (see 2.3). | `Microsoft.Extensions.Hosting`, `ModelContextProtocol`, `Serilog`, `TelegramMcp.Tools` |
-
-### 2.1 Namespaces and conventions
-
-Follow the existing code: `Sulimov.TelegramMcp.<Project>`, file-scoped namespaces with `using` directives after them, XML documentation for public members, `net10.0`, nullable and `ImplicitUsings` enabled. All projects are included in `src\TelegramMcp.slnx`.
-
-### 2.2 Dependency registration
-
-The registration extension methods are in `Tools` (`ServiceCollectionExtensions`). `TelegramClient` knows nothing about `IServiceCollection`: it consists of ordinary classes with constructors.
-
-- `AddTelegramMcpTools(TelegramMcpToolsOptions)` is for server mode. It registers the settings, `ITelegramClientWrapper` and `IMessageSearchService` as singletons.
-- `AddTelegramAuthorization()` is for the `--auth` command. It registers `ITelegramAuthorizationClientWrapper` (singleton) and `IAuthorizationService` (transient).
-- The host (`CLI`, `Program.cs`) reads the configuration, sets up logging and registers the MCP server with `AddMcpServer().WithStdioServerTransport().WithTools<TelegramTools>()`, along with the `ToolArgumentTypeFilter` call filter from `Tools` (section 7).
-
-All calls to WTelegramClient go through two wrappers: `ITelegramClientWrapper` (search) and `ITelegramAuthorizationClientWrapper` (authorization). These are what the tests replace. `IMessageSearchService` and `ITelegramClientWrapper` are `IDisposable`; the wrapper manages the lifetime of the Telegram client.
-
-### 2.3 Project boundaries
-
-`Tools` defines *what* the server does (the tool contract and logic). The host defines *how* it is started and configured, and how it communicates with the agent.
-
-| | `Tools` | `CLI` |
-|---|---|---|
-| May use | `TelegramClient`, `ModelContextProtocol.Core`, `Microsoft.Extensions.DependencyInjection.Abstractions` (only to register its own dependencies), `ILogger` | `Tools`, `Microsoft.Extensions.Hosting` (DI, configuration, logging), `ModelContextProtocol` (hosting + transport) |
-| Must not contain | Hosting, transports, ASP.NET, console I/O, command-line parsing, logging setup | Search logic, pagination, result storage, tool argument validation, use of `WTelegram`/`TL` types (except `WTelegram.Helpers.Log`, to redirect the log) |
-| Entry point | The `TelegramTools` type, the `ToolArgumentTypeFilter` filter, the registration methods | `Program.cs` |
-
-The `--auth` command exists only in `CLI`. The only thing it uses from `Tools` is the `AddTelegramAuthorization` registration method. These rules are checked in code review.
+The projects, their boundaries, dependency registration and the architecture rules are described in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## 3. Process and session rules
 

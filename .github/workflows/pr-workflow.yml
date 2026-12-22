@@ -2,8 +2,14 @@ name: PR
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    # ready_for_review: a draft gets its first review once it is marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+
+# A newer push cancels the build and the review of the older commit.
+concurrency:
+  group: pr-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -46,3 +52,23 @@ jobs:
           path: src/TelegramMcp.CLI/bin/Release/net10.0/win-x64/TelegramMcp-win-x64.zip
           archive: false
           if-no-files-found: error
+
+  review:
+    name: Review
+    needs: build-and-test
+    # Skip drafts, pull requests from forks and pull requests opened by bots such as Dependabot:
+    # forks and Dependabot get no repository secrets, and the action refuses bot actors.
+    if: >-
+      github.event_name == 'pull_request' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.type != 'Bot'
+    # The most that the called workflow may use. Its jobs narrow it: Claude itself gets a read-only token.
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/pr-review.yml
+    with:
+      pr_number: ${{ github.event.pull_request.number }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
