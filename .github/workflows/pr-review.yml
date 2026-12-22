@@ -136,7 +136,7 @@ jobs:
             --model ${{ vars.CLAUDE_REVIEW_MODEL || 'sonnet' }}
             --max-turns 150
             --permission-mode dontAsk
-            --allowedTools "Read,Glob,Grep,Bash(gh pr view *),Bash(gh pr diff *),Bash(gh api repos/${{ github.repository }}/pulls/${{ needs.prepare.outputs.number }}/comments *),Bash(gh api repos/${{ github.repository }}/pulls/${{ needs.prepare.outputs.number }}/reviews *)"
+            --allowedTools "Read,Glob,Grep,Bash(gh pr view *),Bash(gh pr diff *),Bash(gh api repos/${{ github.repository }}/pulls/${{ needs.prepare.outputs.number }}/comments *),Bash(gh api repos/${{ github.repository }}/pulls/${{ needs.prepare.outputs.number }}/reviews *),Bash(gh api repos/${{ github.repository }}/compare/*)"
             --json-schema '{"type":"object","additionalProperties":false,"required":["summary","comments","coverage"],"properties":{"summary":{"type":"string"},"coverage":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["skill","checked","not_checked"],"properties":{"skill":{"type":"string"},"checked":{"type":"string"},"not_checked":{"type":"string"}}}},"comments":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["path","line","body"],"properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1},"start_line":{"type":"integer","minimum":1},"body":{"type":"string"}}}}}}'
 
       - name: Save the review
@@ -202,6 +202,16 @@ jobs:
             $comment
           })
 
+          # GitHub can save the review and still answer with an error, for example 502.
+          function Test-ReviewSaved([datetime] $StartedAt) {
+            Start-Sleep -Seconds 10
+            $reviews = gh api "repos/$($env:GITHUB_REPOSITORY)/pulls/$($env:PR_NUMBER)/reviews" --paginate --slurp | ConvertFrom-Json
+            $saved = $reviews | ForEach-Object { $_ } | Where-Object {
+              $_.user.login -eq 'github-actions[bot]' -and $_.commit_id -eq $env:HEAD_SHA -and $_.submitted_at -ge $StartedAt
+            }
+            return @($saved).Count -gt 0
+          }
+
           # Returns 'ok', 'unprocessable' for HTTP 422 or 'failed' for any other error.
           # The event is always COMMENT: the review never approves or blocks the pull request.
           function Publish-Review([string] $Body, [object[]] $InlineComments) {
@@ -211,10 +221,17 @@ jobs:
               body      = $Body
               comments  = $InlineComments
             } | ConvertTo-Json -Depth 5
+            # The clocks of GitHub and the runner can differ a little.
+            $startedAt = [datetime]::UtcNow.AddSeconds(-5)
             $output = $payload | gh api "repos/$($env:GITHUB_REPOSITORY)/pulls/$($env:PR_NUMBER)/reviews" --method POST --input - 2>&1
             if ($LASTEXITCODE -eq 0) { return 'ok' }
             $output | ForEach-Object { Write-Host "$_" }
-            if ("$output" -match 'HTTP 422') { return 'unprocessable' } else { return 'failed' }
+            if ("$output" -match 'HTTP 422') { return 'unprocessable' }
+            if (Test-ReviewSaved $startedAt) {
+              Write-Host "::warning::GitHub answered with an error, but the review is published."
+              return 'ok'
+            }
+            return 'failed'
           }
 
           $coverage = foreach ($c in $reviews.coverage) {
