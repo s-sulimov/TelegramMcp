@@ -209,7 +209,7 @@ function Test-SkillConnection([string] $Skill) {
         Add-Problem "${prefix}SKILL.md" 1 'The pr-review skill does not link to this skill, so it never runs.'
     }
 
-    foreach ($file in $content.Keys | Where-Object { $_.StartsWith($prefix) -and $_ -cne "${prefix}SKILL.md" }) {
+    foreach ($file in $repositoryFiles | Where-Object { $_.StartsWith($prefix) -and $_ -cne "${prefix}SKILL.md" }) {
         if (-not ($linkedFiles | Where-Object { $_.StartsWith($prefix) -and $_.EndsWith("|$file") -and $_ -cne "$file|$file" })) {
             Add-Problem $file 1 'No file of the skill links to this file, so agents will not read it.'
         }
