@@ -37,7 +37,7 @@ If you found no issues, say so.
 
 ## Coverage
 
-One entry for each skill in the checklist, in the same order, with these fields:
+One entry for each skill that you were asked to carry out, in the order of the checklist, with these fields:
 
 - `skill`: the name of the skill.
 - `checked`: what you actually checked: which files or parts of the code, and how.
