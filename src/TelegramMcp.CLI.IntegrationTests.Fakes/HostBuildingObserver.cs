@@ -45,7 +45,8 @@ public sealed class HostBuildingObserver : IObserver<KeyValuePair<string, object
         setupMethod.Invoke(null, [mock, .. setupValues]);
         mock.ClearReceivedCalls();
 
-        services.Replace(ServiceDescriptor.Singleton(serviceType, mock));
+        // The container disposes only what it creates itself, so the mock is registered through a factory, like the real service.
+        services.Replace(ServiceDescriptor.Singleton(serviceType, _ => mock));
         AppDomain.CurrentDomain.ProcessExit += (_, _) => MockCallLog.Write(mock, callLogPath);
     }
 }

@@ -115,7 +115,9 @@ public sealed class TelegramClientWrapperTests
         var authorized = telegramClient.IsAuthorized();
 
         // Assert
+        // WTelegramClient reads the session with the hash as a hexadecimal key, so an untrimmed hash throws instead of returning a result.
         Assert.IsFalse(authorized);
+        this.AssertSessionIsNotLocked();
     }
 
     [TestMethod]
@@ -200,7 +202,7 @@ public sealed class TelegramClientWrapperTests
     }
 
     private TelegramClientWrapper CreateWrapper(string apiId = ValidApiId, string apiHash = ValidApiHash) =>
-        new(new TelegramClientOptions { ApiId = apiId, ApiHash = apiHash }, this.sessionPath);
+        new(new TelegramClientOptions { ApiId = apiId, ApiHash = apiHash, MaxParallelSearches = 1 }, this.sessionPath);
 
     private void CreateEmptySessionFile()
     {

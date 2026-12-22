@@ -77,6 +77,8 @@ internal static class CallToolResultExtensions
 
     private static ReadOnlySpan<char> TruncateText(ReadOnlySpan<char> messageText, int maxLength)
     {
+        // Whitespace at the start is not a boundary between words: a cut there would leave no text.
+        messageText = messageText.TrimStart();
         if (messageText.Length <= maxLength)
         {
             return messageText;

@@ -140,9 +140,9 @@ Secrets are `api_id`, `api_hash`, the phone number and the session contents. The
 
 - `private` is the default. A type that only one class needs is nested in that class.
 - `internal` is used only if other types in the same project need the type or member. For top-level types this is the minimum: C# does not allow them to be `private`.
-- `public` is used only if another production assembly needs the type or member. Test assemblies do not count.
+- `public` is used only if another production assembly needs the type or member. Test assemblies do not count. A public interface makes its whole contract public: the types in its signatures and the ways to create them. Without them, another assembly could neither implement nor replace the interface.
 
-Visibility is never raised for the sake of tests. `private` methods are tested through the `internal` and `public` methods that use them. `InternalsVisibleTo` gives tests access only to what has to be `internal` anyway.
+Visibility is never raised for the sake of tests. `private` methods are tested through the `internal` and `public` methods that use them. `InternalsVisibleTo` gives tests access only to what has to be `internal` anyway. A project opens its `internal` members only to its own test project. `DynamicProxyGenAssembly2` is the exception: the mocking library needs it to replace `internal` types.
 
 **Replacing Telegram in integration tests.** The wrapper is replaced through `DOTNET_STARTUP_HOOKS`. The production code contains nothing that exists only for tests.
 

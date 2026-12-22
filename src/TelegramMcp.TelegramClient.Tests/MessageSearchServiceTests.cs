@@ -472,7 +472,7 @@ public sealed class MessageSearchServiceTests
         var sessionPath = Path.Combine(AppContext.BaseDirectory, $"{Guid.NewGuid():N}.session");
         using FileStream lockedSession = new(
             sessionPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, bufferSize: 1, FileOptions.DeleteOnClose);
-        TelegramClientOptions options = new() { ApiId = "12345", ApiHash = "0123456789abcdef0123456789abcdef" };
+        TelegramClientOptions options = new() { ApiId = "12345", ApiHash = "0123456789abcdef0123456789abcdef", MaxParallelSearches = 1 };
         using TelegramClientWrapper telegramClient = new(options, sessionPath);
         ILogger<MessageSearchService> logger = Substitute.For<ILogger<MessageSearchService>>();
         logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
@@ -1052,6 +1052,32 @@ public sealed class MessageSearchServiceTests
         await telegramClient.Received(1).SearchMessagesAsync(channel, "alpha", Arg.Any<DateTime>(), Arg.Any<DateTime>(), 0, TelegramSearchPageSize);
         await telegramClient.Received(1).SearchMessagesAsync(channel, "alpha", Arg.Any<DateTime>(), Arg.Any<DateTime>(), 201, TelegramSearchPageSize);
         await telegramClient.Received(1).SearchMessagesAsync(channel, "alpha", Arg.Any<DateTime>(), Arg.Any<DateTime>(), 101, TelegramSearchPageSize);
+    }
+
+    [TestMethod]
+    [DataRow(-1, 1)]
+    [DataRow(0, 2)]
+    public async Task SearchInFolderAsync_WhenFullTelegramPageEndsNearPeriodStart_LoadsNextPageOnlyIfPeriodIsNotPassed(
+        int secondsFromPeriodStart,
+        int expectedRequestCount)
+    {
+        // Arrange
+        InputPeerChannel channel = new(FirstChannelId, 0);
+        ITelegramClientWrapper telegramClient = CreateTelegramClient(CreateFolder(FolderTitle, channel));
+        Message oldestMessage = CreateMessage(201, FirstChannelId, PeriodStart.AddSeconds(secondsFromPeriodStart), "alpha 201");
+        SetUpSearchPage(telegramClient, channel, 0, [.. CreateMessagePage(300, TelegramSearchPageSize - 1), oldestMessage]);
+        SetUpSearchPage(telegramClient, channel, 201, []);
+        using MessageSearchService service = CreateService(telegramClient);
+
+        // Act
+        FolderSearchResult result = await service.SearchInFolderAsync(
+            CreateRequest(SingleKeyword, maxMatches: 1000),
+            CancellationToken.None);
+
+        // Assert
+        Assert.AreEqual(expectedRequestCount, CountSearchRequests(telegramClient));
+        Assert.AreEqual(secondsFromPeriodStart < 0 ? TelegramSearchPageSize - 1 : TelegramSearchPageSize, result.Page!.TotalFound);
+        Assert.IsTrue(result.Page.Complete);
     }
 
     [TestMethod]
@@ -1669,6 +1695,20 @@ public sealed class MessageSearchServiceTests
             DateTime.MaxValue,
             Arg.Any<int>(),
             Arg.Any<int>());
+    }
+
+    [TestMethod]
+    public void Dispose_WhenCalled_DoesNotDisposeTelegramClient()
+    {
+        // Arrange
+        ITelegramClientWrapper telegramClient = CreateTelegramClient();
+        MessageSearchService service = CreateService(telegramClient);
+
+        // Act
+        service.Dispose();
+
+        // Assert
+        telegramClient.DidNotReceive().Dispose();
     }
 
     private static MessageSearchService CreateService(

@@ -8,8 +8,10 @@ public sealed class TelegramApiHashHelperTests
     [TestMethod]
     public void Normalize_WhenHashIsValidWithSurroundingWhitespace_ReturnsTrimmedHash()
     {
+        // Act
         var normalized = TelegramApiHashHelper.Normalize($" \t{ValidApiHash}\r\n");
 
+        // Assert
         Assert.AreEqual(ValidApiHash, normalized);
     }
 
@@ -21,8 +23,10 @@ public sealed class TelegramApiHashHelperTests
     [DataRow("0000000000000000000000000000000 ")]
     public void Normalize_WhenHashIsInvalid_ReturnsNull(string? apiHash)
     {
+        // Act
         var normalized = TelegramApiHashHelper.Normalize(apiHash);
 
+        // Assert
         Assert.IsNull(normalized);
     }
 }

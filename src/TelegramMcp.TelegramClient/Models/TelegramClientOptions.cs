@@ -9,9 +9,6 @@ public sealed class TelegramClientOptions
     /// <summary>Gets or sets telegram application hash.</summary>
     public string ApiHash { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets account phone number.</summary>
-    public string PhoneNumber { get; set; } = string.Empty;
-
     /// <summary>Gets or sets maximum number of parallel Telegram searches.</summary>
-    public int MaxParallelSearches { get; set; } = 4;
+    public required int MaxParallelSearches { get; set; }
 }

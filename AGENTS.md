@@ -8,4 +8,4 @@ The project structure and the rules that must not be broken are described in [AR
 - Use domain-specific names for variables, parameters, types, and methods; avoid vague placeholders when a clearer name exists.
 - Give types and members the lowest visibility that production code needs, and never raise it for tests. Test `private` members through the `internal` and `public` members that use them. The full rule is in section 4 of [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Name test methods `MethodUnderTest_Condition_ExpectedBehavior`, for example `SearchInFolderAsync_WhenMaxMatchesExceeded_StopsTelegramPaging`.
-- Separate the sections of every test method with `// Arrange`, `// Act` and `// Assert` comments.
+- Separate the sections of every test method with `// Arrange`, `// Act` and `// Assert` comments. Leave out `// Arrange` when there is nothing to arrange. Use a single `// Act & Assert` comment when the assertion runs the action itself, for example `Assert.ThrowsExactly`.

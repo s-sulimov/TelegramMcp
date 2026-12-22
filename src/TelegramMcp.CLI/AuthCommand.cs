@@ -24,11 +24,22 @@ internal sealed partial class AuthCommand(
     /// <summary>Configuration key for the Telegram application hash.</summary>
     internal const string ApiHashKey = "Telegram:ApiHash";
 
+    /// <summary>
+    /// Command line switches mapped to configuration keys. Environment variables
+    /// 'Telegram__ApiId', 'Telegram__ApiHash' and 'Telegram__Phone' are supported as well.
+    /// </summary>
+    internal static readonly IDictionary<string, string> SwitchMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["--api-id"] = ApiIdKey,
+        ["--api-hash"] = ApiHashKey,
+        ["--phone"] = PhoneKey,
+    };
+
     /// <summary>Configuration key for the account phone number.</summary>
-    internal const string PhoneKey = "Telegram:Phone";
+    private const string PhoneKey = "Telegram:Phone";
 
     /// <summary>Authorization command usage information.</summary>
-    internal const string Usage = """
+    private const string Usage = """
         Usage:
           TelegramMcp.CLI --auth --api-id <id> --api-hash <hash> --phone <+1234567890>
 
@@ -46,17 +57,6 @@ internal sealed partial class AuthCommand(
         The verification code and the two-step verification password
         (if enabled) are requested interactively.
         """;
-
-    /// <summary>
-    /// Command line switches mapped to configuration keys. Environment variables
-    /// 'Telegram__ApiId', 'Telegram__ApiHash' and 'Telegram__Phone' are supported as well.
-    /// </summary>
-    internal static readonly IDictionary<string, string> SwitchMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-    {
-        ["--api-id"] = ApiIdKey,
-        ["--api-hash"] = ApiHashKey,
-        ["--phone"] = PhoneKey,
-    };
 
     private const int SuccessExitCode = 0;
     private const int AuthorizationFailureExitCode = 1;

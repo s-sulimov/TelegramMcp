@@ -217,6 +217,10 @@ public sealed class TelegramToolsTests
     [DataRow("one\u00a0two", 5, "one", true)]
     [DataRow("longword", 4, "long", true)]
     [DataRow("a😀b", 2, "a", true)]
+    [DataRow(" longword", 5, "longw", true)]
+    [DataRow("\n\nlongword", 1, "l", true)]
+    [DataRow(" one two", 5, "one", true)]
+    [DataRow(" word", 4, "word", true)]
     [DataRow("short text", 10, "short text", false)]
     public async Task SearchFolderMessagesAsync_WhenTextExceedsMaxTextLength_TruncatesAtWhitespaceOrSafeLimit(string text, int length, string expected, bool truncated)
     {

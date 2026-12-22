@@ -115,9 +115,11 @@ public sealed class TelegramClientWrapper : ITelegramClientWrapper
         {
             TelegramConstants.ApiIdKey => this.options.ApiId,
             TelegramConstants.ApiHashKey => this.options.ApiHash.Trim(),
-            TelegramConstants.PhoneNumberKey => this.options.PhoneNumber,
             TelegramConstants.SessionPathNameKey => this.sessionPathName,
-            TelegramConstants.VerificationCodeKey or
+
+            // An empty value keeps WTelegramClient from asking for it in the console.
+            TelegramConstants.PhoneNumberKey or
+                TelegramConstants.VerificationCodeKey or
                 TelegramConstants.EmailVerificationCodeKey or
                 TelegramConstants.PasswordKey => string.Empty,
             _ => null,

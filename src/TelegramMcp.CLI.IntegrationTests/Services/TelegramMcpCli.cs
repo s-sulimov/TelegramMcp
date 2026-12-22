@@ -38,6 +38,11 @@ internal sealed class TelegramMcpCli : IDisposable
     /// <summary>Gets the path of the file that records the calls made to the mock.</summary>
     internal string CallLogPath { get; }
 
+    /// <summary>Gets the directory with the log files of the server.</summary>
+    internal string LogDirectory => this.configuredLogPath is null
+        ? Path.Combine(this.applicationDirectory, DefaultLogDirectoryName)
+        : Path.GetDirectoryName(this.configuredLogPath)!;
+
     private string MockSetup { get; }
 
     /// <inheritdoc />
@@ -117,15 +122,9 @@ internal sealed class TelegramMcpCli : IDisposable
 
     /// <summary>Reads the log of the server. The server must be stopped.</summary>
     /// <returns>The log lines, or an empty list when the server logged nothing.</returns>
-    internal IReadOnlyList<string> ReadLog()
-    {
-        var logDirectory = this.configuredLogPath is null
-            ? Path.Combine(this.applicationDirectory, DefaultLogDirectoryName)
-            : Path.GetDirectoryName(this.configuredLogPath)!;
-        return Directory.Exists(logDirectory)
-            ? [.. Directory.EnumerateFiles(logDirectory).Order().SelectMany(File.ReadLines)]
-            : [];
-    }
+    internal IReadOnlyList<string> ReadLog() => Directory.Exists(this.LogDirectory)
+        ? [.. Directory.EnumerateFiles(this.LogDirectory).Order().SelectMany(File.ReadLines)]
+        : [];
 
     /// <summary>Reads the calls made to the mock. The CLI writes them when it exits.</summary>
     /// <returns>The calls in the order they were made.</returns>

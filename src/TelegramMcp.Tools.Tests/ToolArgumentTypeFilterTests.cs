@@ -2,6 +2,8 @@ namespace Sulimov.TelegramMcp.Tools.Tests;
 
 using System.Text.Json;
 using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+using NSubstitute;
 
 [TestClass]
 public sealed class ToolArgumentTypeFilterTests
@@ -17,16 +19,32 @@ public sealed class ToolArgumentTypeFilterTests
     [DataRow("pageSize", "\"abc\"", "pageSize must be an integer.")]
     [DataRow("pageSize", "1.5", "pageSize must be an integer.")]
     [DataRow("maxTextLength", "3000000000", "maxTextLength must be an integer.")]
-    public void FindErrors_WhenArgumentTypeIsWrong_ReturnsArgumentName(string name, string json, string expectedError)
+    public async Task Apply_WhenArgumentTypeIsWrong_ReturnsErrorWithArgumentNameWithoutCallingTool(string name, string json, string expectedError)
     {
         // Arrange
         CallToolRequestParams call = CreateCall(TelegramTools.SearchToolName, name, json);
 
         // Act
-        List<string> errors = ToolArgumentTypeFilter.FindErrors(call);
+        (CallToolResult result, var toolCalled) = await CallThroughFilterAsync(call);
 
         // Assert
-        Assert.AreEqual(expectedError, errors.Single());
+        Assert.IsFalse(toolCalled);
+        AssertInvalidArguments(expectedError, result);
+    }
+
+    [TestMethod]
+    public async Task Apply_WhenSeveralArgumentTypesAreWrong_ReturnsAllErrors()
+    {
+        // Arrange
+        CallToolRequestParams call = CreateCall(TelegramTools.SearchToolName, "folder", "5");
+        call.Arguments!["pageSize"] = JsonElement.Parse("true");
+
+        // Act
+        (CallToolResult result, var toolCalled) = await CallThroughFilterAsync(call);
+
+        // Assert
+        Assert.IsFalse(toolCalled);
+        AssertInvalidArguments("folder must be a string.; pageSize must be an integer.", result);
     }
 
     [TestMethod]
@@ -37,29 +55,67 @@ public sealed class ToolArgumentTypeFilterTests
     [DataRow("pageSize", "\"20\"")]
     [DataRow("pageSize", "null")]
     [DataRow("unknown", "{}")]
-    public void FindErrors_WhenArgumentCanBeConverted_ReturnsNoErrors(string name, string json)
+    public async Task Apply_WhenArgumentCanBeConverted_CallsTool(string name, string json)
     {
         // Arrange
         CallToolRequestParams call = CreateCall(TelegramTools.SearchToolName, name, json);
 
         // Act
-        List<string> errors = ToolArgumentTypeFilter.FindErrors(call);
+        (_, var toolCalled) = await CallThroughFilterAsync(call);
 
         // Assert
-        Assert.IsEmpty(errors);
+        Assert.IsTrue(toolCalled);
     }
 
     [TestMethod]
-    public void FindErrors_WhenAnotherToolIsCalled_ReturnsNoErrors()
+    public async Task Apply_WhenAnotherToolIsCalled_CallsIt()
     {
         // Arrange
         CallToolRequestParams call = CreateCall("another_tool", "folder", "5");
 
         // Act
-        List<string> errors = ToolArgumentTypeFilter.FindErrors(call);
+        (_, var toolCalled) = await CallThroughFilterAsync(call);
 
         // Assert
-        Assert.IsEmpty(errors);
+        Assert.IsTrue(toolCalled);
+    }
+
+    [TestMethod]
+    public async Task Apply_WhenCallHasNoArguments_CallsTool()
+    {
+        // Arrange
+        CallToolRequestParams call = new() { Name = TelegramTools.SearchToolName };
+
+        // Act
+        (_, var toolCalled) = await CallThroughFilterAsync(call);
+
+        // Assert
+        Assert.IsTrue(toolCalled);
+    }
+
+    private static async Task<(CallToolResult Result, bool ToolCalled)> CallThroughFilterAsync(CallToolRequestParams call)
+    {
+        var toolCalled = false;
+        McpRequestHandler<CallToolRequestParams, CallToolResult> handler = ToolArgumentTypeFilter.Apply((_, _) =>
+        {
+            toolCalled = true;
+            return ValueTask.FromResult(new CallToolResult());
+        });
+        RequestContext<CallToolRequestParams> request = new(
+            Substitute.For<McpServer>(),
+            new JsonRpcRequest { Method = RequestMethods.ToolsCall },
+            call);
+
+        CallToolResult result = await handler(request, CancellationToken.None);
+        return (result, toolCalled);
+    }
+
+    private static void AssertInvalidArguments(string expectedMessage, CallToolResult result)
+    {
+        Assert.IsTrue(result.IsError);
+        JsonElement error = result.StructuredContent!.Value;
+        Assert.AreEqual("InvalidArguments", error.GetProperty("code").GetString());
+        Assert.AreEqual(expectedMessage, error.GetProperty("message").GetString());
     }
 
     private static CallToolRequestParams CreateCall(string toolName, string argumentName, string argumentJson) => new()

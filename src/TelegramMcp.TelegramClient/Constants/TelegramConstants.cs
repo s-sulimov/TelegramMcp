@@ -26,10 +26,4 @@ internal static class TelegramConstants
 
     /// <summary>Gets the Telegram password configuration key.</summary>
     internal const string PasswordKey = "password";
-
-    /// <summary>Gets the optional Telegram session key configuration key.</summary>
-    internal const string SessionKeyKey = "session_key";
-
-    /// <summary>Gets the optional Telegram server address configuration key.</summary>
-    internal const string ServerAddressKey = "server_address";
 }

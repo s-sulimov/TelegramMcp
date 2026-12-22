@@ -1254,6 +1254,46 @@ public sealed class SearchFolderMessagesTests
     }
 
     [TestMethod]
+    [DataRow(null, 31)]
+    [DataRow("3", 3)]
+    [DataRow("0", 31)]
+    [DataRow("many", 31)]
+    public async Task SearchFolderMessagesAsync_WhenOldLogFilesExist_KeepsConfiguredOrDefaultNumberOfNewest(
+        string? retainedFiles,
+        int expectedFileCount)
+    {
+        // Arrange
+        string[] keywords = ["alpha"];
+        const int oldFileCount = 35;
+        using var cli = TelegramMcpCli.Create<ITelegramClientWrapper>(telegramClient => SetUpChat(telegramClient, 1));
+        string[] oldFilesFromNewest =
+        [
+            .. Enumerable.Range(1, oldFileCount)
+                .Select(daysAgo => DateTime.Now.AddDays(-daysAgo).ToString("'server-'yyyyMMdd'.log'", CultureInfo.InvariantCulture)),
+        ];
+        Directory.CreateDirectory(cli.LogDirectory);
+        foreach (var fileName in oldFilesFromNewest)
+        {
+            await File.WriteAllTextAsync(Path.Combine(cli.LogDirectory, fileName), string.Empty);
+        }
+
+        string[] arguments = retainedFiles is null ? [] : [$"--Logging:File:RetainedFiles={retainedFiles}"];
+        await using McpServerSession server = await cli.StartServerAsync(arguments);
+
+        // Act
+        await server.SearchAsync(new { folder = "News", keywords, from = From });
+        CliRunResult run = await server.StopAsync();
+
+        // Assert
+        string[] remainingFiles = [.. Directory.EnumerateFiles(cli.LogDirectory).Select(path => Path.GetFileName(path))];
+        Assert.HasCount(expectedFileCount, remainingFiles);
+        CollectionAssert.AreEquivalent(
+            oldFilesFromNewest.Take(expectedFileCount - 1).ToArray(),
+            remainingFiles.Intersect(oldFilesFromNewest).ToArray());
+        ServerRunAssert.IsCleanWithLog(run, cli.ReadLog(), ServerLogRecords.SearchSucceeded);
+    }
+
+    [TestMethod]
     public async Task SearchFolderMessagesAsync_WhenArgumentTypesAreWrong_ReturnsNamesOfWrongArguments()
     {
         // Arrange

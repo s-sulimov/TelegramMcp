@@ -68,7 +68,6 @@ public sealed partial class MessageSearchService : IMessageSearchService
     /// <inheritdoc/>
     public void Dispose()
     {
-        this.telegramClient.Dispose();
         this.searchSemaphore.Dispose();
         this.searchCache.Dispose();
     }
@@ -213,6 +212,16 @@ public sealed partial class MessageSearchService : IMessageSearchService
             .Min();
         return nextOffsetId is null || (currentOffsetId != 0 && nextOffsetId >= currentOffsetId) ? 0 : nextOffsetId.Value;
     }
+
+    /// <summary>
+    /// Checks whether a page already goes past the start of the search period. Messages come from newest to oldest,
+    /// so the next pages would only have older ones. Without the check, a search in which Telegram ignores the lower date bound reads the whole chat.
+    /// </summary>
+    /// <param name="response">The loaded page.</param>
+    /// <param name="from">Inclusive start of the search period.</param>
+    /// <returns><see langword="true"/> if the page has a message older than the period.</returns>
+    private static bool HasReachedPeriodStart(Messages_MessagesBase response, DateTimeOffset from) =>
+        response.Messages.OfType<Message>().Any(message => message.date < from.UtcDateTime);
 
     private static bool MatchesAllKeywords(Message message, FolderSearchRequest request)
     {
@@ -366,7 +375,7 @@ public sealed partial class MessageSearchService : IMessageSearchService
                 return new SearchResult(entries, warnings);
             }
         }
-        while (response.Messages.Length >= TelegramSearchPageSize);
+        while (response.Messages.Length >= TelegramSearchPageSize && !HasReachedPeriodStart(response, request.From));
 
         return new SearchResult(entries, warnings);
     }

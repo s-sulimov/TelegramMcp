@@ -10,11 +10,11 @@ public sealed class TelegramMcpToolsOptions
     public string ApiHash { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the maximum number of parallel Telegram searches.</summary>
-    public int MaxParallelSearches { get; set; } = 4;
+    public int MaxParallelSearches { get; set; } = ToolsConstants.DefaultMaxParallelSearches;
 
     /// <summary>Gets or sets the default MCP search page size.</summary>
-    public int DefaultPageSize { get; set; } = 20;
+    public int DefaultPageSize { get; set; } = ToolsConstants.DefaultPageSize;
 
     /// <summary>Gets or sets the maximum number of matches retained for a search.</summary>
-    public int MaxMatches { get; set; } = 1000;
+    public int MaxMatches { get; set; } = ToolsConstants.DefaultMaxMatches;
 }

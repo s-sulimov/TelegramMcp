@@ -31,7 +31,7 @@ public static class ToolArgumentTypeFilter
     /// <summary>Finds the arguments of the search tool that have a wrong JSON type.</summary>
     /// <param name="call">The tool call.</param>
     /// <returns>The error messages, or an empty list when the types are correct.</returns>
-    internal static List<string> FindErrors(CallToolRequestParams? call)
+    private static List<string> FindErrors(CallToolRequestParams? call)
     {
         if (call?.Name != TelegramTools.SearchToolName || call.Arguments is null)
         {

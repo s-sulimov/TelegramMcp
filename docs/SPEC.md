@@ -58,7 +58,7 @@ This section refers to Telegram API methods. The server calls them through WTele
 
 ### Step 3. Search each chat: `messages.search` (1+ requests per chat and keyword)
 
-Parameters: `peer`, `q`, `min_date` and `max_date` (UTC, with the period extended by 1 second on each side so that messages at its edges are not lost), `limit = 100`, and `offset_id` for loading further pages. No message type filter is set. Pages are loaded as long as each one is full and `offset_id` keeps moving. Loading stops at the first incomplete page, or once one keyword has more than `MaxMatches` messages in a chat.
+Parameters: `peer`, `q`, `min_date` and `max_date` (UTC, with the period extended by 1 second on each side so that messages at its edges are not lost), `limit = 100`, and `offset_id` for loading further pages. No message type filter is set. Pages are loaded as long as each one is full and `offset_id` keeps moving. Loading stops at the first incomplete page, at a page with a message older than `from`, or once one keyword has more than `MaxMatches` messages in a chat.
 
 Telegram search takes a single query string, does not support OR, and matches words rather than substrings. Therefore:
 
@@ -90,7 +90,7 @@ The server does not use `messages.exportMessageLink` (one request per message), 
 
 ### Text
 
-`Message.message` is returned as is. If the agent sets `maxTextLength`, longer text is cut at the nearest whitespace at or before that length. If there is none, it is cut at exactly that length, but never in the middle of a surrogate pair. Truncated text has `textTruncated = true`.
+`Message.message` is returned as is. If the agent sets `maxTextLength`, longer text loses the whitespace at its start and is then cut at the nearest whitespace at or before that length. If there is none, it is cut at exactly that length, but never in the middle of a surrogate pair. Truncated text has `textTruncated = true`.
 
 ### Links in messages
 

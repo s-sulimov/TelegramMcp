@@ -117,18 +117,19 @@ internal static partial class Program
 
     private static TelegramMcpToolsOptions CreateTelegramMcpToolsOptions(ConfigurationManager configuration)
     {
-        var configuredPageSize = int.TryParse(configuration["Tools:DefaultPageSize"], out var pageSize) ? pageSize : 20;
-        var configuredMaxMatches = int.TryParse(configuration["Tools:MaxMatches"], out var maxMatches) ? maxMatches : 1000;
-
         return new TelegramMcpToolsOptions
         {
             ApiId = configuration[AuthCommand.ApiIdKey]?.Trim() ?? string.Empty,
             ApiHash = configuration[AuthCommand.ApiHashKey] ?? string.Empty,
             MaxParallelSearches = int.TryParse(configuration["Telegram:MaxParallelSearches"], out var parallel) && parallel > 0
                 ? parallel
-                : 4,
-            DefaultPageSize = configuredPageSize is >= 1 and <= 100 ? configuredPageSize : 20,
-            MaxMatches = configuredMaxMatches > 0 ? configuredMaxMatches : 1000,
+                : ToolsConstants.DefaultMaxParallelSearches,
+            DefaultPageSize = int.TryParse(configuration["Tools:DefaultPageSize"], out var pageSize) && pageSize is >= 1 and <= 100
+                ? pageSize
+                : ToolsConstants.DefaultPageSize,
+            MaxMatches = int.TryParse(configuration["Tools:MaxMatches"], out var maxMatches) && maxMatches > 0
+                ? maxMatches
+                : ToolsConstants.DefaultMaxMatches,
         };
     }
 
