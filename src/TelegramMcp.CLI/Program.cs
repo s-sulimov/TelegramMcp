@@ -6,11 +6,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
-using ModelContextProtocol.Server;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
-using Sulimov.TelegramMcp.TelegramClient;
 using Sulimov.TelegramMcp.Tools;
 
 /// <summary>Entry point for the Telegram MCP server and authorization command.</summary>
@@ -70,32 +68,10 @@ internal static partial class Program
     {
         ConfigureFileLogging(builder);
         builder.Services.AddTelegramMcpTools(CreateTelegramMcpToolsOptions(builder.Configuration));
-        builder.Services.AddSingleton<SearchHistoryService>();
-        builder.Services.AddSingleton<IChatStatisticsService, ChatStatisticsService>();
         builder.Services.AddMcpServer()
             .WithStdioServerTransport()
             .WithTools<TelegramTools>()
-            .WithTools<HistoryTools>()
-            .WithRequestFilters(filters => filters.AddCallToolFilter(ToolArgumentTypeFilter.Apply))
-            .WithRequestFilters(filters => filters.AddCallToolFilter(ValidateExportArguments));
-    }
-
-    private static McpRequestHandler<CallToolRequestParams, CallToolResult> ValidateExportArguments(
-        McpRequestHandler<CallToolRequestParams, CallToolResult> next)
-    {
-        return (request, cancellationToken) =>
-        {
-            var isExport = request.Params?.Name == HistoryTools.ExportToolName;
-            if (isExport)
-            {
-                if (request.Params?.Arguments?.ContainsKey("fileName") != true)
-                {
-                    throw new ArgumentException("fileName is required.");
-                }
-            }
-
-            return next(request, cancellationToken);
-        };
+            .WithRequestFilters(filters => filters.AddCallToolFilter(ToolArgumentTypeFilter.Apply));
     }
 
     private static void ConfigureFileLogging(HostApplicationBuilder builder)

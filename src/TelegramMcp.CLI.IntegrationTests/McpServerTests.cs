@@ -24,7 +24,7 @@ public sealed class McpServerTests
 
         // Assert
         string[] expectedParameters = ["folder", "keywords", "matchMode", "from", "to", "pageSize", "maxTextLength", "cursor"];
-        Tool tool = tools.First(item => item.Name == "search_folder_messages").ProtocolTool;
+        Tool tool = tools.Single().ProtocolTool;
         Assert.AreEqual("search_folder_messages", tool.Name);
         Assert.IsFalse(string.IsNullOrWhiteSpace(tool.Description));
         Assert.IsTrue(tool.Annotations?.ReadOnlyHint);
