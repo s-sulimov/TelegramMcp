@@ -29,7 +29,7 @@ Check only the lines that the pull request adds or changes. Read the surrounding
 
 Go through the rules one at a time, and for each one look at all the code it applies to, including tests. This way you are less likely to miss a violation than when checking all the rules at once.
 
-**A rule with a clear criterion**: a name format, a required comment, a forbidden construct. Check it literally, taking the exceptions into account.
+**A rule with a clear criterion**: a name format, a required comment, a forbidden construct. Check it literally, taking the exceptions into account. Look for violations with a text search across all the changed files, not only in the files you have read, and then open the matches to confirm them. If the rule requires something, search for the places where it is missing: for example, compare how many times the required element and the code that needs it occur in each file.
 
 **A rule that requires judgment**: "a clear name", "avoid nesting", "prefer". Report a violation only if you can suggest a specific alternative that is noticeably better:
 

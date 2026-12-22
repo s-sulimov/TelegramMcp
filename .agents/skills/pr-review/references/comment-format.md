@@ -1,6 +1,6 @@
 # Comment format
 
-The review has two parts: inline comments and a summary.
+The review has three parts: inline comments, a summary and the coverage.
 
 ## Inline comments
 
@@ -34,3 +34,15 @@ Each area skill defines when to use a severity. Use its table, and these general
   out if there are none. A question is not an issue and does not count towards the numbers.
 
 If you found no issues, say so.
+
+## Coverage
+
+One entry for each skill in the checklist, in the same order, with these fields:
+
+- `skill`: the name of the skill.
+- `checked`: what you actually checked: which files or parts of the code, and how.
+- `not_checked`: what you did not check and why, or an empty string if nothing is left. If the skill does
+  not apply to this pull request, say so here.
+
+Keep each field to one or two sentences. An honest gap is more useful than a claim that everything is
+checked. Do not repeat the coverage in the summary.

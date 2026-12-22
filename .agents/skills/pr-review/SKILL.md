@@ -31,14 +31,25 @@ that makes it worse.
 
 ## 3. Review the changes
 
-Check the changes against [the review checklist](references/checklist.md).
+Go through the skills in [the review checklist](references/checklist.md) strictly one after another.
+For each skill that applies to this pull request:
+
+1. Open its `SKILL.md` and carry out all of its steps without shortening them.
+2. Apply it to all the changed files. The skill itself decides which of them are relevant.
+3. Write down the findings, what you checked and what you did not check.
+4. Only then move on to the next skill.
+
+Do not combine several skills into one pass. If you already opened a file for an earlier skill, look at
+it again from the point of view of the current one. Do not say that an area is checked or has no problems
+unless you carried out all the steps of its skill. An earlier review is not proof either: check the
+current code yourself.
 
 Report only issues in code that this pull request adds or changes. Verify each issue against the code
 before reporting it, and leave out speculation and pure preference.
 
 ## 4. Produce the review
 
-Write the result as [the comment format](references/comment-format.md) describes: a summary and a list
-of inline comments. Write the summary and all comments in English.
+Write the result as [the comment format](references/comment-format.md) describes: a summary, a list
+of inline comments and the coverage. Write all of it in English.
 
 If the caller asks for structured output, return the review in it. Otherwise print it.
