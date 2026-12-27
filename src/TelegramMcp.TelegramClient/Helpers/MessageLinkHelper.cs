@@ -91,7 +91,9 @@ internal static class MessageLinkHelper
         }
 
         var normalizedUrl = url.Trim();
-        if (!Uri.TryCreate(normalizedUrl, UriKind.Absolute, out Uri? absolute))
+
+        // In "example.com:8080" the parser takes the host for a scheme. Real schemes of links have no dots.
+        if (!Uri.TryCreate(normalizedUrl, UriKind.Absolute, out Uri? absolute) || absolute.Scheme.Contains('.', StringComparison.Ordinal))
         {
             normalizedUrl = "https://" + normalizedUrl.TrimStart('/');
             Uri.TryCreate(normalizedUrl, UriKind.Absolute, out absolute);

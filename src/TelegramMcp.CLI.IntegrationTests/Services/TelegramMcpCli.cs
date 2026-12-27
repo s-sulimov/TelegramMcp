@@ -2,9 +2,11 @@ namespace Sulimov.TelegramMcp.CLI.IntegrationTests;
 
 using System.Diagnostics;
 using System.Linq.Expressions;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Sulimov.TelegramMcp.CLI.IntegrationTests.Fakes;
+using WTelegram;
 
 /// <summary>
 /// Runs the built CLI with the startup hook that replaces a CLI service with a mock.
@@ -14,6 +16,7 @@ internal sealed class TelegramMcpCli : IDisposable
 {
     private const string ExecutableName = "TelegramMcp.exe";
     private const string AppSettingsFileName = "appsettings.json";
+    private const string SessionFileName = "telegram.session";
     private const string DefaultLogDirectoryName = "logs";
     private const string TelegramVariablePrefix = "Telegram__";
     private const string HostEnvironmentVariable = "DOTNET_ENVIRONMENT";
@@ -87,6 +90,21 @@ internal sealed class TelegramMcpCli : IDisposable
     {
         this.EnsureOwnApplicationCopy();
         this.configuredLogPath = null;
+    }
+
+    /// <summary>
+    /// Creates a Telegram session without a user, encrypted with the application hash. The CLI can read it only with the same hash,
+    /// and cannot connect with it. The test gets its own CLI copy for that.
+    /// </summary>
+    /// <param name="apiHash">The Telegram application hash.</param>
+    internal void CreateUnauthorizedSession(string apiHash)
+    {
+        this.EnsureOwnApplicationCopy();
+        using Client client = new(1, apiHash, Path.Combine(this.applicationDirectory, SessionFileName));
+
+        // WTelegramClient saves the session only after it connects, so the test calls its private method.
+        var session = typeof(Client).GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(client)!;
+        session.GetType().GetMethod("Save", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, null);
     }
 
     /// <summary>Runs the CLI with the startup hook and waits for it to exit.</summary>

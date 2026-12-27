@@ -82,7 +82,8 @@ internal static partial class Program
             logPath = Path.Combine(AppContext.BaseDirectory, "logs", "telegramMcp-.log");
         }
 
-        LogEventLevel minimumLevel = Enum.TryParse(builder.Configuration["Logging:File:Level"], true, out LogEventLevel parsed)
+        // TryParse accepts any number, and a level above Fatal would turn the log off.
+        LogEventLevel minimumLevel = Enum.TryParse(builder.Configuration["Logging:File:Level"], true, out LogEventLevel parsed) && Enum.IsDefined(parsed)
             ? parsed
             : LogEventLevel.Information;
 

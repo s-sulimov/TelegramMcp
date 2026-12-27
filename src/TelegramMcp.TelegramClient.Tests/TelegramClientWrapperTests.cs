@@ -1,5 +1,7 @@
 namespace Sulimov.TelegramMcp.TelegramClient.Tests;
 
+using System.Collections;
+using System.Reflection;
 using TL;
 using WTelegram;
 
@@ -148,6 +150,37 @@ public sealed class TelegramClientWrapperTests
     }
 
     [TestMethod]
+    public async Task GetDialogFiltersAsync_WhenConnectionFailed_ReportsConnectionFailure()
+    {
+        // Arrange
+        this.CreateAuthorizedSessionWithInvalidAddress();
+        using TelegramClientWrapper telegramClient = this.CreateWrapper();
+        FormatException connectionFailure = await Assert.ThrowsExactlyAsync<FormatException>(telegramClient.ConnectAsync);
+
+        // Act
+        FormatException requestFailure = await Assert.ThrowsExactlyAsync<FormatException>(telegramClient.GetDialogFiltersAsync);
+
+        // Assert
+        Assert.AreSame(connectionFailure, requestFailure);
+    }
+
+    [TestMethod]
+    public async Task SearchMessagesAsync_WhenConnectionFailed_ReportsConnectionFailure()
+    {
+        // Arrange
+        this.CreateAuthorizedSessionWithInvalidAddress();
+        using TelegramClientWrapper telegramClient = this.CreateWrapper();
+        FormatException connectionFailure = await Assert.ThrowsExactlyAsync<FormatException>(telegramClient.ConnectAsync);
+
+        // Act
+        FormatException requestFailure = await Assert.ThrowsExactlyAsync<FormatException>(() => telegramClient.SearchMessagesAsync(
+            new InputPeerChannel(1, 0), "word", DateTime.UnixEpoch, DateTime.UtcNow, 0, 100));
+
+        // Assert
+        Assert.AreSame(connectionFailure, requestFailure);
+    }
+
+    [TestMethod]
     public async Task GetDialogFiltersAsync_WhenSessionHasNoAuthorizedUser_ThrowsInvalidOperation()
     {
         // Arrange
@@ -213,15 +246,38 @@ public sealed class TelegramClientWrapperTests
 
     private void CreateUnauthorizedSession()
     {
-        using Client client = new(requestedValue => requestedValue switch
-        {
-            TelegramConstants.ApiIdKey => ValidApiId,
-            TelegramConstants.ApiHashKey => ValidApiHash,
-            TelegramConstants.SessionPathNameKey => this.sessionPath,
-            _ => null,
-        });
+        using Client client = this.CreateClient();
         Assert.AreEqual(0L, client.UserId);
     }
+
+    /// <summary>
+    /// Creates a session that has a user, but whose server address cannot be parsed, so a connection fails before it reaches the network.
+    /// WTelegramClient fills the session only after a real login, so the test writes its private data.
+    /// </summary>
+    private void CreateAuthorizedSessionWithInvalidAddress()
+    {
+        const int dataCenterId = 1;
+        using Client client = this.CreateClient();
+        var session = typeof(Client).GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(client)!;
+        Type sessionType = session.GetType();
+        FieldInfo dataCentersField = sessionType.GetField("DCSessions")!;
+        Type dataCenterType = dataCentersField.FieldType.GetGenericArguments()[1];
+        var dataCenter = Activator.CreateInstance(dataCenterType)!;
+        dataCenterType.GetField("AuthKey")!.SetValue(dataCenter, new byte[256]);
+        dataCenterType.GetField("DataCenter")!.SetValue(dataCenter, new DcOption { id = dataCenterId, ip_address = "invalid", port = 443 });
+        ((IDictionary)dataCentersField.GetValue(session)!).Add(dataCenterId, dataCenter);
+        sessionType.GetField("MainDC")!.SetValue(session, dataCenterId);
+        sessionType.GetField("UserId")!.SetValue(session, 1L);
+        sessionType.GetMethod("Save", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, null);
+    }
+
+    private Client CreateClient() => new(requestedValue => requestedValue switch
+    {
+        TelegramConstants.ApiIdKey => ValidApiId,
+        TelegramConstants.ApiHashKey => ValidApiHash,
+        TelegramConstants.SessionPathNameKey => this.sessionPath,
+        _ => null,
+    });
 
     private void AssertSessionIsNotLocked()
     {

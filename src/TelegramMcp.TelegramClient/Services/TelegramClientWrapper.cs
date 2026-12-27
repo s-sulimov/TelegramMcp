@@ -22,6 +22,7 @@ public sealed class TelegramClientWrapper : ITelegramClientWrapper
         this.sessionPathName = TelegramSessionPathHelper.Resolve(sessionPathName);
     }
 
+    /// <summary>Gets the client. It is created on first use and is null if the session has no authorized user.</summary>
     private Client? Client
     {
         get
@@ -62,22 +63,26 @@ public sealed class TelegramClientWrapper : ITelegramClientWrapper
     public bool IsAuthorized() => this.Client is not null;
 
     /// <inheritdoc/>
-    public Task ConnectAsync() =>
-        (this.Client ?? throw new InvalidOperationException(NotAuthorizedMessage)).ConnectAsync();
+    public Task ConnectAsync() => this.GetAuthorizedClient().ConnectAsync();
 
     /// <inheritdoc/>
-    public Task<Messages_DialogFilters> GetDialogFiltersAsync() =>
-        (this.Client ?? throw new InvalidOperationException(NotAuthorizedMessage)).Messages_GetDialogFilters();
+    public async Task<Messages_DialogFilters> GetDialogFiltersAsync()
+    {
+        Client telegram = await this.GetConnectedClientAsync();
+        return await telegram.Messages_GetDialogFilters();
+    }
 
     /// <inheritdoc/>
-    public Task<Messages_MessagesBase> SearchMessagesAsync(
+    public async Task<Messages_MessagesBase> SearchMessagesAsync(
         InputPeer peer,
         string query,
         DateTime minDate,
         DateTime maxDate,
         int offsetId,
-        int limit) =>
-        (this.Client ?? throw new InvalidOperationException(NotAuthorizedMessage)).Messages_Search(
+        int limit)
+    {
+        Client telegram = await this.GetConnectedClientAsync();
+        return await telegram.Messages_Search(
             peer: peer,
             q: query,
             filter: null,
@@ -93,6 +98,7 @@ public sealed class TelegramClientWrapper : ITelegramClientWrapper
             top_msg_id: null,
             saved_peer_id: null,
             saved_reaction: []);
+    }
 
     /// <inheritdoc/>
     public void Dispose()
@@ -107,6 +113,21 @@ public sealed class TelegramClientWrapper : ITelegramClientWrapper
             this.disposed = true;
             this.Client?.Dispose();
         }
+    }
+
+    private Client GetAuthorizedClient() =>
+        this.Client ?? throw new InvalidOperationException(NotAuthorizedMessage);
+
+    /// <summary>
+    /// Gets the client for a request and makes sure that it is connected. WTelegramClient keeps a request without a connection
+    /// waiting forever, so the failure of the connection is thrown instead.
+    /// </summary>
+    /// <returns>The connected client.</returns>
+    private async Task<Client> GetConnectedClientAsync()
+    {
+        Client telegram = this.GetAuthorizedClient();
+        await telegram.ConnectAsync();
+        return telegram;
     }
 
     private string? ConfigureClient(string requestedValue)

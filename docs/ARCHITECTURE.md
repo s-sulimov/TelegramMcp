@@ -155,6 +155,7 @@ The absence of the following is a decision, not an oversight. Changing it requir
 - **Search results are kept only in memory.** After the server restarts, old cursors no longer work.
 - **The lifetime and number of stored results are set in code,** not in the settings.
 - **No request retries of our own.** WTelegramClient handles short `FLOOD_WAIT` delays; a longer one counts as a chat failure.
+- **The `Verbose` log level includes search keywords and message texts.** The MCP library writes them, and they are not filtered: the log file is local, and the default level does not include them.
 - **Dynamic folder rules are not applied.** Only explicitly added and pinned chats are searched.
 - **The integration tests run only on Windows,** because they start `TelegramMcp.exe`.
 

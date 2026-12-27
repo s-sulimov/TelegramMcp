@@ -201,8 +201,14 @@ public sealed partial class MessageSearchService : IMessageSearchService
         }
     }
 
+    /// <summary>
+    /// Checks whether a Telegram call failed because of the network. The calls do not receive the token of the search,
+    /// so a canceled call means that the Telegram library lost the connection, not that the client stopped the search.
+    /// </summary>
+    /// <param name="exception">The exception thrown by the call.</param>
+    /// <returns><see langword="true"/> if the network failed.</returns>
     private static bool IsNetworkFailure(Exception exception) =>
-        exception is IOException or SocketException or HttpRequestException or TimeoutException;
+        exception is IOException or SocketException or HttpRequestException or TimeoutException or OperationCanceledException;
 
     private static int GetNextOffset(Messages_MessagesBase response, int currentOffsetId)
     {
@@ -425,7 +431,7 @@ public sealed partial class MessageSearchService : IMessageSearchService
                 return FolderSearchResult.CreateNotAuthorized();
             }
         }
-        catch (IOException exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             // The check opens the session file. The reason of the failure has different codes on different operating systems.
             this.LogSessionFileUnavailable(exception);

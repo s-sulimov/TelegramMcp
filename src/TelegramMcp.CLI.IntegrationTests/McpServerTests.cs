@@ -71,6 +71,7 @@ public sealed class McpServerTests
     [TestMethod]
     [DataRow(null, true, false)]
     [DataRow("unknown", true, false)]
+    [DataRow("42", true, false)]
     [DataRow("Debug", true, true)]
     [DataRow("Warning", false, false)]
     public async Task RunServer_WhenLogLevelIsConfigured_WritesOnlyAllowedRecords(
@@ -95,4 +96,76 @@ public sealed class McpServerTests
         Assert.AreEqual(expectedInformationRecords, log.Any(line => line.Contains(" [INF] ", StringComparison.Ordinal)));
         Assert.AreEqual(expectedDebugRecords, log.Any(line => line.Contains(" [DBG] ", StringComparison.Ordinal)));
     }
+
+    [TestMethod]
+    public async Task RunServer_WhenTelegramLibraryLogs_WritesItsRecordsOnlyToFile()
+    {
+        // Arrange
+        Dictionary<int, string> libraryLog = new()
+        {
+            [0] = "library trace",
+            [1] = "library debug",
+            [2] = "library information",
+            [3] = "library warning",
+            [4] = "library error",
+            [5] = "library failure",
+        };
+        FakeTelegramAccount account = new(new FakeFolder("News")) { LibraryLog = libraryLog };
+        using var cli = TelegramMcpCli.Create<ITelegramClientWrapper>(telegramClient => FakeTelegramAccount.SetUp(telegramClient, account));
+        await using McpServerSession server = await cli.StartServerAsync("--Logging:File:Level=Verbose");
+        string[] keywords = ["alpha"];
+
+        // Act
+        await server.SearchAsync(new { folder = "News", keywords, from = "2026-01-01T00:00:00Z" });
+        CliRunResult run = await server.StopAsync();
+
+        // Assert
+        string[] expectedRecords =
+        [
+            "[VRB] WTelegramTrace library trace",
+            "[DBG] WTelegramDebug library debug",
+            "[INF] WTelegramInformation library information",
+            "[WRN] WTelegramWarning library warning",
+            "[ERR] WTelegramError library error",
+            "[FTL] WTelegramCritical library failure",
+        ];
+        ServerRunAssert.IsClean(run);
+        CollectionAssert.AreEqual(
+            expectedRecords,
+            cli.ReadLog().Where(line => line.Contains(" WTelegram", StringComparison.Ordinal)).Select(line => line[line.IndexOf('[', StringComparison.Ordinal)..]).ToArray());
+    }
+
+    [TestMethod]
+    [DataRow("12345", "0123456789abcdef0123456789abcdef", "NotAuthorized", null)]
+    [DataRow("12345", "fedcba9876543210fedcba9876543210", "TelegramError", null)]
+    [DataRow("12345", "wrong", "TelegramError", "ApiHash")]
+    [DataRow("wrong", "0123456789abcdef0123456789abcdef", "TelegramError", "ApiId")]
+    public async Task RunServer_WhenCredentialsAreConfigured_PassesThemToTelegramClient(
+        string apiId,
+        string apiHash,
+        string expectedCode,
+        string? expectedSettingInMessage)
+    {
+        // Arrange
+        // The real Telegram client stays in place: only the authorization service, which the server does not use, is replaced.
+        using var cli = TelegramMcpCli.Create<ITelegramAuthorizationClientWrapper>(telegramClient => LeaveMockUnconfigured(telegramClient));
+        cli.CreateUnauthorizedSession("0123456789abcdef0123456789abcdef");
+        cli.SetEnvironmentVariable("Telegram__ApiId", apiId);
+        cli.SetEnvironmentVariable("Telegram__ApiHash", apiHash);
+        await using McpServerSession server = await cli.StartServerAsync();
+        string[] keywords = ["alpha"];
+
+        // Act
+        CallToolResult result = await server.SearchAsync(new { folder = "News", keywords, from = "2026-01-01T00:00:00Z" });
+        CliRunResult run = await server.StopAsync();
+
+        // Assert
+        SearchError error = result.ReadError();
+        Assert.AreEqual(expectedCode, error.Code);
+        StringAssert.Contains(error.Message, expectedSettingInMessage ?? string.Empty);
+        ServerRunAssert.IsClean(run);
+    }
+
+    private static void LeaveMockUnconfigured(ITelegramAuthorizationClientWrapper telegramClient) =>
+        ArgumentNullException.ThrowIfNull(telegramClient);
 }

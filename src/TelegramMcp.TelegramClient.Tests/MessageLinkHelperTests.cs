@@ -290,6 +290,7 @@ public sealed class MessageLinkHelperTests
     [DataRow("mailto:user@example.com")]
     [DataRow("ftp://example.com/file")]
     [DataRow("tg://resolve?domain=channel")]
+    [DataRow("tel:12345")]
     public void ExtractUrls_WhenUrlSchemeIsNotHttp_IgnoresIt(string url)
     {
         // Arrange
@@ -303,6 +304,25 @@ public sealed class MessageLinkHelperTests
 
         // Assert
         Assert.AreEqual(0, links.Count);
+    }
+
+    [TestMethod]
+    [DataRow("example.com/x", "https://example.com/x")]
+    [DataRow("example.com:8080/x", "https://example.com:8080/x")]
+    [DataRow("example.com:8080", "https://example.com:8080/")]
+    public void ExtractUrls_WhenUrlHasNoScheme_AddsHttps(string url, string expectedLink)
+    {
+        // Arrange
+        MessageEntity[] entities =
+        [
+            new MessageEntityTextUrl { offset = 0, length = 4, url = url },
+        ];
+
+        // Act
+        IReadOnlyList<string> links = MessageLinkHelper.ExtractUrls("link", entities);
+
+        // Assert
+        Assert.AreEqual(expectedLink, links.Single());
     }
 
     [TestMethod]

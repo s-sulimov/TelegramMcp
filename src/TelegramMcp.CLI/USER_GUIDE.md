@@ -31,7 +31,9 @@ You need:
 
 ### 1. Put the program in a folder
 
-Put `TelegramMcp.exe` and `appsettings.json` in a folder of their own where programs can save files, for example `C:\Tools\TelegramMcp`. Avoid `Program Files`.
+Put `TelegramMcp.exe` and `appsettings.json` in a folder of their own inside your user profile: `%LOCALAPPDATA%\TelegramMcp`. To open the parent folder, paste `%LOCALAPPDATA%` into the address bar of File Explorer.
+
+The program keeps your Telegram sign-in in this folder, and other users of the computer normally cannot open it. Avoid folders such as `C:\Tools`, which other users can read and change, and `Program Files`, where the program cannot save files.
 
 ### 2. Get your Telegram API ID and hash
 
@@ -64,7 +66,7 @@ You only need to do this once. Your sign-in is saved in the `telegram.session` f
 
 Install TelegramMcp by following your AI application's instructions for adding a local (stdio) MCP server. When asked, enter:
 
-- **Command:** the full path to the program, for example `C:\Tools\TelegramMcp\TelegramMcp.exe`.
+- **Command:** the full path to the program, for example `C:\Users\<your name>\AppData\Local\TelegramMcp\TelegramMcp.exe`.
 - **Environment variables:** `Telegram__ApiId` with your api_id and `Telegram__ApiHash` with your api_hash. Each name has two underscores in the middle. You do not need these variables if you saved both values in `appsettings.json` next to the program.
 
 You do not need to start TelegramMcp yourself: the AI application does it. If you run it without `--auth`, it shows nothing and waits for an AI application to connect.

@@ -88,12 +88,12 @@ On other platforms, the folder has the platform name instead of `win-x64`.
 To publish to a different folder, add `-o`:
 
 ```powershell
-dotnet publish .\src\TelegramMcp.CLI\TelegramMcp.CLI.csproj -o D:\Apps\TelegramMcp
+dotnet publish .\src\TelegramMcp.CLI\TelegramMcp.CLI.csproj -o "$env:LOCALAPPDATA\TelegramMcp"
 ```
 
 The .NET 10 Runtime must be installed on the machine that runs the executable; the SDK is not needed there.
 
-`telegram.session` and `logs\` are created next to the executable, so the folder must be writable.
+`telegram.session` and `logs\` are created next to the executable, so the folder must be writable. Use a folder inside the user profile: the session gives full access to the account, and other users can read folders such as `C:\Tools`.
 To update the server, stop it and publish to the same folder again. The session and logs are kept,
 but `appsettings.json` can be overwritten, so it is safer to set the credentials through environment variables.
 

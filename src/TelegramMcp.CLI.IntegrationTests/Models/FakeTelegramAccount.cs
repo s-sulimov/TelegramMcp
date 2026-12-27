@@ -23,6 +23,9 @@ internal sealed record FakeTelegramAccount(params FakeFolder[] Folders)
     /// <summary>Gets the failure of the connection.</summary>
     public FakeFailure? ConnectFailure { get; init; }
 
+    /// <summary>Gets the messages that the Telegram library logs while connecting, by their level.</summary>
+    public IReadOnlyDictionary<int, string> LibraryLog { get; init; } = new Dictionary<int, string>();
+
     /// <summary>Gets the failure of the folder list request.</summary>
     public FakeFailure? GetFoldersFailure { get; init; }
 
@@ -38,7 +41,7 @@ internal sealed record FakeTelegramAccount(params FakeFolder[] Folders)
         telegramClient.IsAuthorized().Returns(_ => account.IsSessionFileInUse
             ? throw new IOException("The file is being used by another process.")
             : account.IsAuthorized);
-        telegramClient.ConnectAsync().Returns(_ => CreateResponse(true, account.ConnectFailure));
+        telegramClient.ConnectAsync().Returns(_ => account.Connect());
         telegramClient.GetDialogFiltersAsync().Returns(_ => CreateResponse(account.CreateDialogFilters(), account.GetFoldersFailure));
         telegramClient.SearchMessagesAsync(default!, default!, default, default, default, default)
             .ReturnsForAnyArgs(call => account.SearchMessagesAsync(
@@ -91,6 +94,16 @@ internal sealed record FakeTelegramAccount(params FakeFolder[] Folders)
         }
 
         return [.. entities];
+    }
+
+    private Task<bool> Connect()
+    {
+        foreach ((var level, var message) in this.LibraryLog)
+        {
+            WTelegram.Helpers.Log(level, message);
+        }
+
+        return CreateResponse(true, this.ConnectFailure);
     }
 
     private Messages_DialogFilters CreateDialogFilters() =>

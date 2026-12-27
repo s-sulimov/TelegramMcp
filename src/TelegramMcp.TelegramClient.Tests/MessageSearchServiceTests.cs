@@ -490,6 +490,22 @@ public sealed class MessageSearchServiceTests
     }
 
     [TestMethod]
+    public async Task SearchInFolderAsync_WhenSessionFileCannotBeAccessed_ReturnsSessionUnavailable()
+    {
+        // Arrange
+        ITelegramClientWrapper telegramClient = CreateTelegramClient(CreateFolder(FolderTitle));
+        telegramClient.IsAuthorized().Returns(_ => throw new UnauthorizedAccessException());
+        using MessageSearchService service = CreateService(telegramClient);
+
+        // Act
+        FolderSearchResult result = await service.SearchInFolderAsync(CreateRequest(SingleKeyword), CancellationToken.None);
+
+        // Assert
+        Assert.AreEqual(FolderSearchStatus.SessionUnavailable, result.Status);
+        await telegramClient.DidNotReceive().ConnectAsync();
+    }
+
+    [TestMethod]
     public async Task SearchInFolderAsync_WhenConnectReturnsUnauthorized_ReturnsNotAuthorized()
     {
         // Arrange
@@ -565,6 +581,7 @@ public sealed class MessageSearchServiceTests
     [DataRow(typeof(SocketException))]
     [DataRow(typeof(HttpRequestException))]
     [DataRow(typeof(TimeoutException))]
+    [DataRow(typeof(TaskCanceledException))]
     public async Task SearchInFolderAsync_WhenConnectionFailsWithNetworkError_ReturnsTelegramError(Type exceptionType)
     {
         // Arrange
@@ -675,6 +692,7 @@ public sealed class MessageSearchServiceTests
     [DataRow(typeof(SocketException))]
     [DataRow(typeof(HttpRequestException))]
     [DataRow(typeof(TimeoutException))]
+    [DataRow(typeof(TaskCanceledException))]
     public async Task SearchInFolderAsync_WhenChatSearchFailsWithNetworkError_ReportsWarning(Type exceptionType)
     {
         // Arrange
