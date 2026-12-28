@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-Checks the files written for AI agents: AGENTS.md, the documents in docs and the skills in .agents/skills.
+Checks the files written for AI agents: AGENTS.md, the documents in docs, and the skills and prompts in .agents.
 
 .DESCRIPTION
 Checks what does not need a language model:
@@ -317,7 +317,7 @@ Test-ArchitectureRule
 Test-ProjectName $skillFiles
 
 # The other documents are read in parts and may contain examples in other languages.
-foreach ($file in $content.Keys | Where-Object { $_ -cin @('AGENTS.md', $architectureFile) -or $_ -cin $skillFiles }) {
+foreach ($file in $content.Keys | Where-Object { $_ -cin @('AGENTS.md', $architectureFile) -or $_.StartsWith('.agents/') }) {
     Test-LanguageAndLength $file
 }
 

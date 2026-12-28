@@ -1,4 +1,4 @@
-﻿namespace Sulimov.TelegramMcp.TelegramClient;
+namespace Sulimov.TelegramMcp.TelegramClient;
 
 /// <summary>
 /// Telegram authorization service.

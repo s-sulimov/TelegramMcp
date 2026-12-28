@@ -1,33 +1,34 @@
 namespace Sulimov.TelegramMcp.TelegramClient;
 
-using WTelegram;
-
 /// <inheritdoc/>
 public sealed class AuthorizationService : IAuthorizationService
 {
+    private readonly ITelegramAuthorizationClientWrapper telegramClient;
+
+    /// <summary>Initializes a new instance of the <see cref="AuthorizationService"/> class.</summary>
+    /// <param name="telegramClient">Telegram client wrapper used for the login.</param>
+    public AuthorizationService(ITelegramAuthorizationClientWrapper telegramClient)
+    {
+        this.telegramClient = telegramClient;
+    }
+
     /// <inheritdoc/>
     public async Task<string> AuthorizeAsync(string apiId, string apiHash, string phoneNumber)
     {
-        var sessionPath = Path.Combine(AppContext.BaseDirectory, "telegram.session");
-
-        // Returning null for verification_code and password makes the library prompt for them in the console.
-        using var client = new Client(what => what switch
+        var normalizedApiHash = TelegramApiHashHelper.Normalize(apiHash);
+        if (normalizedApiHash is null)
         {
-            "api_id" => apiId,
-            "api_hash" => apiHash,
-            "phone_number" => phoneNumber,
-            "session_pathname" => sessionPath,
-            _ => null,
-        });
+            return "Error: Telegram ApiHash must contain exactly 32 hexadecimal characters.";
+        }
 
         try
         {
-            var user = await client.LoginUserIfNeeded();
+            TL.User user = await this.telegramClient.LoginAsync(apiId, normalizedApiHash, phoneNumber);
             return $"Authorized as {user}.";
         }
-        catch (Exception ex)
+        catch (Exception exception)
         {
-            return $"Error: {ex.Message}";
+            return $"Error: {exception.Message}";
         }
     }
 }

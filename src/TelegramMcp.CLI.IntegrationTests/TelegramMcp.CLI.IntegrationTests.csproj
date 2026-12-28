@@ -1,0 +1,29 @@
+<Project Sdk="MSTest.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Sulimov.TelegramMcp.CLI.IntegrationTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.Core" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The CLI runs as a separate process: build it before the tests, but do not reference its assembly. -->
+    <ProjectReference Include="..\TelegramMcp.CLI\TelegramMcp.CLI.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\TelegramMcp.CLI.IntegrationTests.Fakes\TelegramMcp.CLI.IntegrationTests.Fakes.csproj" />
+    <ProjectReference Include="..\TelegramMcp.TelegramClient\TelegramMcp.TelegramClient.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>TelegramMcpCliDirectory</_Parameter1>
+      <_Parameter2>$(MSBuildThisFileDirectory)..\TelegramMcp.CLI\bin\$(Configuration)\$(TargetFramework)\</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>
