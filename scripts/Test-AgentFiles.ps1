@@ -8,6 +8,7 @@ Checks what does not need a language model:
 - relative links, their anchors and the .md files mentioned in the text exist, including the letter case;
 - every skill has a SKILL.md with a valid name and description;
 - every pr-review-* skill is linked from the pr-review skill, and every other file of a skill is linked too;
+- every feature has its own folder with a spec.md in docs/specs, and the map docs/SPEC.md links to every spec;
 - the ARCH-N rules are defined once, and every mentioned rule is defined;
 - skills do not name the types and projects of this repository;
 - files that agents read in full are in English and not too long.
@@ -31,6 +32,8 @@ $ErrorActionPreference = 'Stop'
 
 $skillsFolder = '.agents/skills'
 $architectureFile = 'docs/ARCHITECTURE.md'
+$specMapFile = 'docs/SPEC.md'
+$specsFolder = 'docs/specs'
 $maxDescriptionLength = 1024
 
 $problems = [System.Collections.Generic.List[object]]::new()
@@ -216,6 +219,33 @@ function Test-SkillConnection([string] $Skill) {
     }
 }
 
+function Test-SpecLocation {
+    foreach ($file in $repositoryFiles | Where-Object { $_.StartsWith("$specsFolder/") }) {
+        if ($file -cnotmatch "^$([regex]::Escape($specsFolder))/[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*\.md$") {
+            Add-Problem $file 1 "A spec must be at '$specsFolder/<feature>/<document>.md', named with lowercase letters, digits and single hyphens."
+        }
+    }
+
+    $features = $specFiles | Where-Object { $_ -cmatch "^$([regex]::Escape($specsFolder))/[^/]+/" } | ForEach-Object { $_.Split('/')[2] } | Sort-Object -Unique
+    foreach ($feature in $features) {
+        if (-not $content.ContainsKey("$specsFolder/$feature/spec.md")) {
+            Add-Problem "$specsFolder/$feature" 1 'The feature folder has no spec.md.'
+        }
+    }
+}
+
+# Agents find a spec only through the map, so they do not read a spec that is missing there.
+function Test-SpecMap {
+    if (-not $content.ContainsKey($specMapFile)) {
+        Add-Problem $specMapFile 1 'The map of the specs does not exist.'
+        return
+    }
+
+    foreach ($file in $specFiles | Where-Object { -not $linkedFiles.Contains("$specMapFile|$_") }) {
+        Add-Problem $file 1 "The map $specMapFile does not link to this spec, so agents will not find it."
+    }
+}
+
 function Test-ArchitectureRule {
     $defined = [System.Collections.Generic.HashSet[string]]::new()
     if ($content.ContainsKey($architectureFile)) {
@@ -302,6 +332,8 @@ $skillFiles = @($content.Keys | Where-Object { $_.StartsWith("$skillsFolder/") }
 $skills = @($repositoryFiles | Where-Object { $_ -cmatch "^$([regex]::Escape($skillsFolder))/[^/]+/" } |
     ForEach-Object { $_.Split('/')[2] } | Sort-Object -Unique)
 
+$specFiles = @($content.Keys | Where-Object { $_.StartsWith("$specsFolder/") })
+
 # Filled by Test-Link with "source|target" pairs.
 $linkedFiles = [System.Collections.Generic.HashSet[string]]::new()
 
@@ -313,11 +345,13 @@ foreach ($skill in $skills) {
     Test-SkillHeader $skill
     Test-SkillConnection $skill
 }
+Test-SpecLocation
+Test-SpecMap
 Test-ArchitectureRule
 Test-ProjectName $skillFiles
 
-# The other documents are read in parts and may contain examples in other languages.
-foreach ($file in $content.Keys | Where-Object { $_ -cin @('AGENTS.md', $architectureFile) -or $_.StartsWith('.agents/') }) {
+# Agents read the specs in full too. Other documents may be longer and contain examples in other languages.
+foreach ($file in $content.Keys | Where-Object { $_ -cin @('AGENTS.md', $architectureFile, $specMapFile) -or $_ -cin $specFiles -or $_.StartsWith('.agents/') }) {
     Test-LanguageAndLength $file
 }
 
@@ -332,5 +366,5 @@ foreach ($problem in $problems | Sort-Object File, Line) {
     }
 }
 
-Write-Output "Checked $($content.Count) files and $($skills.Count) skills, found $($problems.Count) problems."
+Write-Output "Checked $($content.Count) files, $($skills.Count) skills and $($specFiles.Count) specs, found $($problems.Count) problems."
 exit ($problems.Count -gt 0 ? 1 : 0)

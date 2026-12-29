@@ -83,6 +83,7 @@ jobs:
           - pr-review-code-style
           - pr-review-security
           - pr-review-correctness
+          - pr-review-spec
           - pr-review-performance
           - pr-review-tests
     steps:

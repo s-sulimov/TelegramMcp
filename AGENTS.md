@@ -1,7 +1,10 @@
 # Code conventions
 
-The project structure and the rules that must not be broken are described in [ARCHITECTURE.md](docs/ARCHITECTURE.md), and the server behavior in [SPEC.md](docs/SPEC.md). Read the first before changing the structure, and the relevant sections of the second before changing the behavior.
+The project structure and the rules that must not be broken are described in [ARCHITECTURE.md](docs/ARCHITECTURE.md). Read it before changing the structure.
 
+The server behavior is described in the specs, and [SPEC.md](docs/SPEC.md) is their map. Before changing the behavior, find the spec of the feature in the map and read it in full. If it links to another spec, read only the linked section.
+
+- Change the spec before the code when the behavior changes, and wait for the user to approve it. The spec, the code and the tests go into the same pull request.
 - Start method names with a verb, except for extension and test methods.
 - Avoid nested ternary operators; use explicit control flow for multi-branch decisions.
 - Avoid nested conditionals, loops, tries etc. Prefer guard clauses and flat control flow over nested conditionals.

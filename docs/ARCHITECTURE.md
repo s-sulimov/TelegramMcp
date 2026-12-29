@@ -1,8 +1,8 @@
 # TelegramMcp architecture
 
-This document describes how the project is structured, which boundaries must not be broken, and why. The server's behavior (search algorithm, tool contract, error codes, settings) is described in [SPEC.md](SPEC.md), and the coding rules are in [AGENTS.md](../AGENTS.md).
+This document describes how the project is structured, which boundaries must not be broken, and why. The server's behavior (search algorithm, tool contract, error codes, settings) is described in the specs, and [SPEC.md](SPEC.md) is their map. The coding rules are in [AGENTS.md](../AGENTS.md).
 
-This document can be understood without the specification. Open `SPEC.md` only if the task changes the server's behavior, and read only the sections you need.
+This document can be understood without the specification. Open `SPEC.md` only if the task changes the server's behavior: it is a map that leads to the specs, and you read only those you need.
 
 ## 1. Overview
 
@@ -43,6 +43,16 @@ Test projects:
 | `TelegramMcp.TelegramClient.Tests`, `TelegramMcp.Tools.Tests` | Unit tests; each project tests only its own library |
 | `TelegramMcp.CLI.IntegrationTests` | The built program as a separate process, in both modes |
 | `TelegramMcp.CLI.IntegrationTests.Fakes` | Contains no tests. Replaces the Telegram wrapper (see ARCH-4) inside the `CLI` process |
+
+### Running the tests
+
+The tests use MSTest (`MSTest.Sdk`, Microsoft.Testing.Platform) and are built as executables. Run them with `dotnet test` or start the built file directly. The tests never access the real network.
+
+- **`TelegramMcp.TelegramClient.Tests`, `TelegramMcp.Tools.Tests`** are unit tests, and each project tests only its own target project. Telegram is replaced with mocks of the wrappers (NSubstitute).
+- **`TelegramMcp.CLI.IntegrationTests`** runs the built CLI as a separate process, both with `--auth` and in server mode with a real MCP client. The tests check responses, stdout, stderr, the exit code and the log.
+  - The Telegram wrapper is replaced with a mock inside the CLI process by a startup hook (`DOTNET_STARTUP_HOOKS`) from `TelegramMcp.CLI.IntegrationTests.Fakes`.
+  - The CLI runs from a copy without the session file, so a test cannot reach a real account. The copies and test files are kept in `cli-runs` in the test build folder and deleted after the run.
+- The manual test with an MCP client and a real account is described in the [README](../README.md#manual-testing).
 
 ## 3. Rules
 
@@ -170,4 +180,4 @@ These places differ from the approaches above. They are not a model for new code
 
 - A change that breaks a rule or introduces a new approach updates this document in the same pull request.
 - The pull request description states which rule changed and why.
-- This document describes boundaries and decisions, not every class. Details of the behavior belong in [SPEC.md](SPEC.md).
+- This document describes boundaries and decisions, not every class. Details of the behavior belong in the specs, see the map in [SPEC.md](SPEC.md).
