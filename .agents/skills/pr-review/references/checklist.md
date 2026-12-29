@@ -26,6 +26,12 @@ If the pull request adds or changes code, follow
 [the correctness skill](../../pr-review-correctness/SKILL.md)
 and include its findings in this review.
 
+## Specs
+
+If the pull request adds or changes code or specs, follow
+[the spec skill](../../pr-review-spec/SKILL.md)
+and include its findings in this review.
+
 ## Performance
 
 If the pull request adds or changes code, follow

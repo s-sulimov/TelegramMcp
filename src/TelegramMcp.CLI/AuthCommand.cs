@@ -41,7 +41,7 @@ internal sealed partial class AuthCommand(
     /// <summary>Authorization command usage information.</summary>
     private const string Usage = """
         Usage:
-          TelegramMcp.CLI --auth --api-id <id> --api-hash <hash> --phone <+1234567890>
+          TelegramMcp --auth --api-id <id> --api-hash <hash> --phone <+1234567890>
 
         Options:
           --auth             Run only the Telegram authorization and exit.
