@@ -19,7 +19,7 @@ To install and use the program, follow the [user guide](src/TelegramMcp.CLI/USER
 
 ### Requirements
 
-- Windows: the integration tests start `TelegramMcp.exe`.
+- Windows or Linux.
 - The .NET SDK of the version in [global.json](global.json) and the [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
 - For manual testing, a Telegram account with an [API ID and hash](src/TelegramMcp.CLI/USER_GUIDE.md#2-get-your-telegram-api-id-and-hash).
 
@@ -28,29 +28,29 @@ To install and use the program, follow the [user guide](src/TelegramMcp.CLI/USER
 Run the commands from the repository root:
 
 ```powershell
-dotnet build src\TelegramMcp.slnx
-dotnet test --solution src\TelegramMcp.slnx
+dotnet build src/TelegramMcp.slnx
+dotnet test --solution src/TelegramMcp.slnx
 ```
 
 The automated tests do not need a Telegram account.
 
 ### Run locally
 
-1. Copy `src\TelegramMcp.CLI\appsettings.json` to `src\TelegramMcp.CLI\appsettings.Development.json` and fill in `ApiId`, `ApiHash` and `Phone`. Git ignores the new file. Never put credentials in `appsettings.json`: Git tracks it.
+1. Copy `src/TelegramMcp.CLI/appsettings.json` to `src/TelegramMcp.CLI/appsettings.Development.json` and fill in `ApiId`, `ApiHash` and `Phone`. Git ignores the new file. Never put credentials in `appsettings.json`: Git tracks it.
 2. Sign in to Telegram. The process is described in the [user guide](src/TelegramMcp.CLI/USER_GUIDE.md#3-sign-in-to-telegram), but here only the `--auth` option is needed: the values come from the file. This creates `telegram.session` in the build output folder:
 
    ```powershell
-   dotnet run --project src\TelegramMcp.CLI -- --auth
+   dotnet run --project src/TelegramMcp.CLI -- --auth
    ```
 
-3. Connect the server to an MCP client. For VS Code, save this as `.vscode\mcp.json`:
+3. Connect the server to an MCP client. For VS Code, save this as `.vscode/mcp.json`:
 
    ```json
    {
      "servers": {
        "telegram": {
          "type": "stdio",
-         "command": "${workspaceFolder}\\src\\TelegramMcp.CLI\\bin\\Debug\\net10.0\\TelegramMcp.exe",
+         "command": "${workspaceFolder}/src/TelegramMcp.CLI/bin/Debug/net10.0/TelegramMcp",
          "env": { "DOTNET_ENVIRONMENT": "Development" }
        }
      }
@@ -66,12 +66,12 @@ Stop the server before you build the project or sign in again: it holds the prog
 ### Publish
 
 ```powershell
-dotnet publish src\TelegramMcp.CLI\TelegramMcp.CLI.csproj -o "C:\Users\<name>\TelegramMcp"
+dotnet publish src/TelegramMcp.CLI/TelegramMcp.CLI.csproj -o "$HOME/TelegramMcp"
 ```
 
 The folder will contain:
 
-- `TelegramMcp.exe`: the program in a single file. It needs the .NET 10 Runtime.
+- `TelegramMcp`: the program in a single file. It needs the .NET 10 Runtime.
 - `appsettings.json`: the settings file with empty values.
 - `README.md`: the [user guide](src/TelegramMcp.CLI/USER_GUIDE.md).
 
@@ -84,7 +84,7 @@ The automated tests replace Telegram with a mock, so check the server by hand ag
 You can test through an MCP client, as described in [Run locally](#run-locally), or send messages to the server directly. For the second way, sign in, start the server and paste [JSON-RPC](https://www.jsonrpc.org/specification) messages into the console, each on one line:
 
 ```powershell
-dotnet run --project src\TelegramMcp.CLI
+dotnet run --project src/TelegramMcp.CLI
 ```
 
 1. Open the connection. These two messages always come first:
