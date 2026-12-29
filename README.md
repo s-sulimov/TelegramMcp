@@ -75,7 +75,7 @@ The folder will contain:
 - `appsettings.json`: the settings file with empty values.
 - `README.md`: the [user guide](src/TelegramMcp.CLI/USER_GUIDE.md).
 
-The program also keeps the Telegram session and the logs in this folder, so keep it inside your user profile, where other users of the computer cannot open it. Before you publish over an existing installation, stop the server and save your `appsettings.json`: it can be overwritten.
+The program also keeps the Telegram session and the logs in this folder, so keep it inside your user profile and make sure that other users of the computer cannot open it. On Linux, run `chmod 700 "$HOME/TelegramMcp"`. Before you publish over an existing installation, stop the server and save your `appsettings.json`: it can be overwritten.
 
 ### Manual testing
 
