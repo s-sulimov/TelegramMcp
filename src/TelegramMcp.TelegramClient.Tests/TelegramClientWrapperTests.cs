@@ -126,11 +126,6 @@ public sealed class TelegramClientWrapperTests
     public void IsAuthorized_WhenSessionIsLockedByAnotherProcess_ThrowsIOException()
     {
         // Arrange
-        if (!OperatingSystem.IsWindows())
-        {
-            Assert.Inconclusive("Windows sharing violations are required for this test.");
-        }
-
         using FileStream lockedSession = new(this.sessionPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
         using TelegramClientWrapper telegramClient = this.CreateWrapper();
 

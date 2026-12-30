@@ -14,13 +14,13 @@ using WTelegram;
 /// </summary>
 internal sealed class TelegramMcpCli : IDisposable
 {
-    private const string ExecutableName = "TelegramMcp.exe";
     private const string AppSettingsFileName = "appsettings.json";
     private const string SessionFileName = "telegram.session";
     private const string DefaultLogDirectoryName = "logs";
     private const string TelegramVariablePrefix = "Telegram__";
     private const string HostEnvironmentVariable = "DOTNET_ENVIRONMENT";
 
+    private static readonly string ExecutableName = OperatingSystem.IsWindows() ? "TelegramMcp.exe" : "TelegramMcp";
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(30);
 
     private readonly Dictionary<string, string> environmentVariables = [];
