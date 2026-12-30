@@ -79,6 +79,8 @@ Windows:
 | `--api-hash` | Your api_hash (32 characters). |
 | `--phone` | Your phone number in international format, starting with `+`. |
 
+> **On Linux, avoid passing these values on the command line** if other people use the computer: they can see the values while the command runs, and the shell usually saves the command in its history. Instead, fill in `ApiId`, `ApiHash` and `Phone` in `appsettings.json` next to the program and run `./TelegramMcp --auth` without the other options.
+
 Telegram sends you a code. Type it in when asked. If you use two-step verification, enter that password too. When you see `Authorized as ...`, you are signed in.
 
 You only need to do this once. Your sign-in is saved in the `telegram.session` file next to the program.

@@ -41,6 +41,10 @@ jobs:
       - name: Test
         run: dotnet test --solution src/TelegramMcp.slnx --configuration Release --no-build
 
+      # Only checks that the application archive can be built: the archive is not uploaded.
+      - name: Build the application archive
+        run: dotnet publish src/TelegramMcp.CLI/TelegramMcp.CLI.csproj --configuration Release --runtime linux-x64 -p:CreatePublishArchive=true
+
   review:
     name: Review
     needs: build-and-test
