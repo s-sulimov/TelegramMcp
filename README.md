@@ -62,6 +62,8 @@ The automated tests do not need a Telegram account.
 Stop the server before you build the project or sign in again: it holds the program and the session file open. Other settings and their sources are described in [Server runtime](docs/specs/server-runtime/spec.md#configuration-settings) and [Authorization](docs/specs/authorization/spec.md#starting).
 
 > `telegram.session` gives full access to the account. Never share or commit it.
+>
+> The session file, the logs and `appsettings.Development.json` with your credentials are all inside the project folder, so make sure that other users of the computer cannot open it. On Windows, keep the project inside your user profile, not in a folder such as `C:\Projects`. On Linux, run `chmod 700 .` in the repository root.
 
 ### Publish
 
